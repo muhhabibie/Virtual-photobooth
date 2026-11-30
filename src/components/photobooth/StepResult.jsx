@@ -28,6 +28,7 @@ export default function StepResult() {
     stripColor,
     stripStyle,
     voiceUrl,
+    voiceBlob,
     activeEvent,
     isDemo,
     submitSession,
@@ -517,6 +518,7 @@ export default function StepResult() {
         onClose={() => setShowDownloadModal(false)}
         photoCanvas={getExportCanvas}
         voiceUrl={voiceUrl}
+        voiceBlob={voiceBlob}
         guestName={guestName || (isWedding ? 'Tamu Undangan' : (activeEvent?.displayName || 'Pengunjung'))}
         coupleName={getEventDisplayName(activeEvent) || 'Sabrina & Raka'}
         eventName={getEventHeaderTitle(activeEvent) || 'The Wedding'}

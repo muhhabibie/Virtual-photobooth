@@ -7,6 +7,7 @@
 export async function generatePhotostripVideo({
   photoCanvas,
   voiceUrl,
+  voiceBlob = null,
   guestName = 'Tamu Undangan',
   coupleName = 'Sabrina & Raka',
   eventName = 'The Wedding',
@@ -16,7 +17,7 @@ export async function generatePhotostripVideo({
   if (!photoCanvas) {
     throw new Error('Canvas photo strip tidak tersedia.');
   }
-  if (!voiceUrl) {
+  if (!voiceUrl && !voiceBlob) {
     throw new Error('Rekaman suara tidak tersedia.');
   }
 
@@ -31,8 +32,13 @@ export async function generatePhotostripVideo({
   }
 
   onProgress(10, 'Memuat rekaman suara...');
-  const audioRes = await fetch(voiceUrl);
-  const audioArrayBuffer = await audioRes.arrayBuffer();
+  let audioArrayBuffer;
+  if (voiceBlob && typeof voiceBlob.arrayBuffer === 'function') {
+    audioArrayBuffer = await voiceBlob.arrayBuffer();
+  } else {
+    const audioRes = await fetch(voiceUrl);
+    audioArrayBuffer = await audioRes.arrayBuffer();
+  }
   const audioBuffer = await audioCtx.decodeAudioData(audioArrayBuffer);
 
   const durationSec = Math.max(1, audioBuffer.duration);

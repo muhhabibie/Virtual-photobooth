@@ -4,6 +4,7 @@ import { useBooth } from '../../context/PhotoboothContext';
 import { useRecorder } from '../../hooks/useRecorder';
 import { useToast } from '../ui/Toast';
 import SpotifyVoicePlayer from '../ui/SpotifyVoicePlayer';
+import { blobToBase64 } from '../../services/submissionService';
 import { renderMasterPhotoStrip } from '../../utils/stripRenderer';
 
 export default function StepVoice() {
@@ -71,16 +72,29 @@ export default function StepVoice() {
 
   useEffect(() => {
     reset();
-    return () => reset();
+    // Only stop active mic stream on unmount; never call reset() here because
+    // reset() revokes the blob URL that StepResult / DownloadFormatModal still needs.
+    return () => stop();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Synchronize captured audio blob & url to context state as soon as recorded
+  // Synchronize captured audio blob & durable base64 url to context state as soon as recorded
   useEffect(() => {
+    let cancelled = false;
     if (audioBlob && audioUrl) {
       setVoiceBlob(audioBlob);
-      setVoiceUrl(audioUrl);
       setVoiceDuration(seconds || 15);
+      blobToBase64(audioBlob)
+        .then((dataUrl) => {
+          if (!cancelled) setVoiceUrl(dataUrl || audioUrl);
+        })
+        .catch(() => {
+          if (!cancelled) setVoiceUrl(audioUrl);
+        });
     }
+    return () => {
+      cancelled = true;
+    };
   }, [audioBlob, audioUrl, seconds, setVoiceBlob, setVoiceUrl, setVoiceDuration]);
 
   const handleMainButtonClick = async () => {
@@ -120,8 +134,12 @@ export default function StepVoice() {
     }
 
     if (finalBlob) {
+      let durableUrl = finalUrl;
+      try {
+        durableUrl = await blobToBase64(finalBlob);
+      } catch (_) {}
       setVoiceBlob(finalBlob);
-      setVoiceUrl(finalUrl);
+      setVoiceUrl(durableUrl);
       setVoiceDuration(seconds || 15);
       toast('Pesan suara berhasil disimpan', 'success');
     } else {

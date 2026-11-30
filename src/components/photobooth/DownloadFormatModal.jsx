@@ -19,6 +19,7 @@ export default function DownloadFormatModal({
   onClose,
   photoCanvas,
   voiceUrl,
+  voiceBlob = null,
   guestName = 'Tamu Undangan',
   coupleName = 'Sabrina & Raka',
   eventName = 'The Wedding',
@@ -151,6 +152,7 @@ export default function DownloadFormatModal({
       const result = await generatePhotostripVideo({
         photoCanvas: canvas,
         voiceUrl,
+        voiceBlob,
         guestName,
         coupleName,
         eventName,
@@ -188,9 +190,13 @@ export default function DownloadFormatModal({
     }
 
     try {
-      const res = await fetch(voiceUrl);
-      const blob = await res.blob();
-      const filename = `${sanitizeShareFilename(filenamePrefix)}_suara.webm`;
+      let blob = voiceBlob;
+      if (!blob) {
+        const res = await fetch(voiceUrl);
+        blob = await res.blob();
+      }
+      const ext = blob?.type?.includes('mp4') || voiceUrl?.includes('mp4') ? 'mp4' : 'webm';
+      const filename = `${sanitizeShareFilename(filenamePrefix)}_suara.${ext}`;
       triggerFileDownload(blob, filename);
       toast(`Pesan suara berhasil diunduh (${filename})`, 'success');
       onClose();
@@ -253,6 +259,7 @@ export default function DownloadFormatModal({
       const result = await generatePhotostripVideo({
         photoCanvas: canvas,
         voiceUrl,
+        voiceBlob,
         guestName,
         coupleName,
         eventName,
