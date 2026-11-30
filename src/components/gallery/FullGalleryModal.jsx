@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect, useRef } from 'react';
 import { ArrowLeft, Plus, Download, Share, Image as ImageIcon, ChevronRight, Volume2, Search, X, Calendar, Clock, Camera, Archive, Video, Loader2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useBooth } from '../../context/PhotoboothContext';
-import { getDeletedSubmissionIds, isSubmissionDeleted } from '../../services/submissionService';
+import { getDeletedSubmissionIds, isSubmissionDeleted, fetchOlderSubmissions } from '../../services/submissionService';
 import { useToast } from '../ui/Toast';
 import { exportEventSubmissionsZip } from '../../utils/zipExport';
 import SpotifyVoicePlayer from '../ui/SpotifyVoicePlayer';
@@ -149,6 +149,9 @@ export default function FullGalleryModal() {
   const [isDownloadingVideo, setIsDownloadingVideo] = useState(false);
   const [actionSheetMode, setActionSheetMode] = useState(null); // null | 'share' | 'download'
   const [visibleLimit, setVisibleLimit] = useState(24);
+  const [olderCloudSubmissions, setOlderCloudSubmissions] = useState([]);
+  const [isLoadingMoreCloud, setIsLoadingMoreCloud] = useState(false);
+  const [cloudHasNoMore, setCloudHasNoMore] = useState(false);
   const [videoProgress, setVideoProgress] = useState(0);
   const [videoStatusText, setVideoStatusText] = useState('');
   const [readyShareFile, setReadyShareFile] = useState(null);
@@ -163,6 +166,12 @@ export default function FullGalleryModal() {
     }
   });
   const isDemoMode = Boolean(isDemo || activeEvent?.isDemo || activeEvent?.slug === 'demo');
+
+  useEffect(() => {
+    setOlderCloudSubmissions([]);
+    setCloudHasNoMore(false);
+    setVisibleLimit(24);
+  }, [activeEvent?.slug]);
 
   const getModalFilenames = (item) => {
     const guest = sanitizeShareFilename(item?.guestName, 'Tamu');
@@ -494,14 +503,24 @@ export default function FullGalleryModal() {
   // Base list fallback (mock items only for default demo wedding)
   const baseList = useMemo(() => {
     const deletedSet = getDeletedSubmissionIds();
-    if (eventSubmissions.length > 0) {
-      return eventSubmissions.filter(sub => !isSubmissionDeleted(sub, null, deletedSet) && !hiddenMockIds.includes(sub.id));
+    if (eventSubmissions.length > 0 || olderCloudSubmissions.length > 0) {
+      const seen = new Set();
+      const combined = [];
+      for (const sub of [...eventSubmissions, ...olderCloudSubmissions]) {
+        if (isSubmissionDeleted(sub, null, deletedSet) || hiddenMockIds.includes(sub.id)) continue;
+        const key = String(sub.localId || sub.id);
+        if (!seen.has(key)) {
+          seen.add(key);
+          combined.push(sub);
+        }
+      }
+      return combined;
     }
     if (!activeEvent || activeEvent.slug === 'sabrina-raka' || activeEvent.slug === 'raka-sabrina' || activeEvent.slug === 'demo' || activeEvent.isDemo || isDemo) {
       return MOCK_GALLERY_PHOTOS.filter(sub => !isSubmissionDeleted(sub.id, null, deletedSet) && !hiddenMockIds.includes(sub.id));
     }
     return [];
-  }, [eventSubmissions, activeEvent, isDemo, hiddenMockIds]);
+  }, [eventSubmissions, olderCloudSubmissions, activeEvent, isDemo, hiddenMockIds]);
 
   const fullList = useMemo(() => {
     const deletedSet = getDeletedSubmissionIds();
@@ -549,6 +568,43 @@ export default function FullGalleryModal() {
 
     return matchesSearch && matchesType;
   });
+
+  const canFetchMoreCloud = !isDemoMode && !!activeEvent?.slug && !cloudHasNoMore && (eventSubmissions.length >= 45 || olderCloudSubmissions.length > 0);
+
+  const handleLoadMore = async () => {
+    const nextVisible = visibleLimit + 24;
+    setVisibleLimit(nextVisible);
+
+    if (canFetchMoreCloud && !isLoadingMoreCloud && nextVisible >= filteredList.length - 12) {
+      const allLoadedCloud = [...eventSubmissions, ...olderCloudSubmissions];
+      const lastWithCursor = [...allLoadedCloud].reverse().find((item) => item.createdAt);
+      if (!lastWithCursor?.createdAt) {
+        setCloudHasNoMore(true);
+        return;
+      }
+
+      setIsLoadingMoreCloud(true);
+      try {
+        const { items, hasMore } = await fetchOlderSubmissions({
+          eventSlug: activeEvent.slug,
+          cursorCreatedAt: lastWithCursor.createdAt,
+          limitCount: 50,
+        });
+        if (items.length > 0) {
+          setOlderCloudSubmissions((prev) => {
+            const seen = new Set(prev.map((x) => String(x.localId || x.id)));
+            const additions = items.filter((x) => !seen.has(String(x.localId || x.id)));
+            return [...prev, ...additions];
+          });
+        }
+        if (!hasMore || items.length === 0) {
+          setCloudHasNoMore(true);
+        }
+      } finally {
+        setIsLoadingMoreCloud(false);
+      }
+    }
+  };
 
   const toggleLike = (id, e) => {
     e.stopPropagation();
@@ -767,14 +823,24 @@ export default function FullGalleryModal() {
                   </div>
                 ))}
               </div>
-              {filteredList.length > visibleLimit && (
+              {(filteredList.length > visibleLimit || canFetchMoreCloud) && (
                 <div className="mt-6 flex justify-center">
                   <button
                     type="button"
-                    onClick={() => setVisibleLimit(prev => prev + 24)}
-                    className="px-6 py-2.5 rounded-full bg-[#1C0A15] hover:bg-[#2C1020] border border-[#C4A46C]/50 text-[#F5D77F] text-xs font-serif font-bold shadow-lg active:scale-95 transition cursor-pointer"
+                    onClick={handleLoadMore}
+                    disabled={isLoadingMoreCloud}
+                    className="px-6 py-2.5 rounded-full bg-[#1C0A15] hover:bg-[#2C1020] disabled:opacity-60 border border-[#C4A46C]/50 text-[#F5D77F] text-xs font-serif font-bold shadow-lg active:scale-95 transition cursor-pointer inline-flex items-center gap-2"
                   >
-                    Muat Lebih Banyak ({filteredList.length - visibleLimit} foto tersisa)
+                    {isLoadingMoreCloud ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        Memuat foto lainnya...
+                      </>
+                    ) : filteredList.length > visibleLimit ? (
+                      `Muat Lebih Banyak (${filteredList.length - visibleLimit}${canFetchMoreCloud ? '+' : ''} foto tersisa)`
+                    ) : (
+                      'Muat Foto Lebih Lama'
+                    )}
                   </button>
                 </div>
               )}

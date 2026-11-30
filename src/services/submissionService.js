@@ -4,7 +4,7 @@
 import { db, storage } from '../config/firebase.js';
 import { 
   collection, doc, setDoc, deleteDoc, getDocs, where, 
-  onSnapshot, query, orderBy, limit, serverTimestamp 
+  onSnapshot, query, orderBy, limit, startAfter, serverTimestamp 
 } from 'firebase/firestore';
 import { compressImage } from '../utils/imageCompressor.js';
 
@@ -533,5 +533,54 @@ export function subscribeSubmissions(callback, options = {}) {
     };
   } catch (e) {
     return () => {};
+  }
+}
+
+/**
+ * Fetches older submissions for an event from Firestore using cursor pagination
+ * so guests can browse all photos (200+) without downloading everything on initial load.
+ */
+export async function fetchOlderSubmissions({ eventSlug, cursorCreatedAt, limitCount = 50 }) {
+  const cleanSlug = eventSlug ? String(eventSlug).toLowerCase().trim() : null;
+  if (!db || isSubmissionCloudQuotaExhausted || !cleanSlug || !cursorCreatedAt) {
+    return { items: [], hasMore: false };
+  }
+
+  const safeLimit = Math.max(1, Number(limitCount) || 50);
+  try {
+    const q = query(
+      collection(db, 'submissions'),
+      where('eventSlug', '==', cleanSlug),
+      orderBy('createdAt', 'desc'),
+      startAfter(cursorCreatedAt),
+      limit(safeLimit)
+    );
+
+    const snapshot = await getDocs(q);
+    const deletedSet = getDeletedSubmissionIds();
+    const items = [];
+
+    snapshot.docs.forEach((docSnap) => {
+      const data = docSnap.data();
+      const docId = String(docSnap.id);
+      const localId = data.localId ? String(data.localId) : null;
+      if (deletedSet.has(docId) || (localId && deletedSet.has(localId)) || data.isDeleted) {
+        return;
+      }
+      items.push({ id: docId, ...data });
+    });
+
+    return {
+      items,
+      hasMore: snapshot.docs.length >= safeLimit,
+    };
+  } catch (err) {
+    if (err?.code === 'resource-exhausted' || err?.message?.includes('Quota exceeded')) {
+      isSubmissionCloudQuotaExhausted = true;
+      console.warn("[Sirklen Cloud] Firestore quota limit reached during pagination.");
+    } else {
+      console.warn("[Sirklen Cloud] Older submissions fetch fallback:", err?.message || err);
+    }
+    return { items: [], hasMore: false };
   }
 }
