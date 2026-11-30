@@ -1,4 +1,4 @@
-import { Image as ImageIcon, Video, MessageCircle, ChevronRight, Smartphone, Frame } from 'lucide-react';
+import { Image as ImageIcon, Video, MessageCircle, ChevronRight, Smartphone } from 'lucide-react';
 
 /**
  * Shared Apple-style grouped option list for choosing social-ready share formats.
@@ -12,13 +12,6 @@ export default function ShareFormatOptions({
   cancelLabel = 'Batal',
 }) {
   const photoChoices = [
-    {
-      id: 'feed',
-      title: 'Instagram Feed',
-      badge: '4:5',
-      subtitle: 'Anti-terpotong, pas di Feed & Carousel',
-      Icon: Frame,
-    },
     {
       id: 'story',
       title: 'Story IG & Status WA',
