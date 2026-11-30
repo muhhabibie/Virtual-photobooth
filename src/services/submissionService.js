@@ -4,11 +4,77 @@
 import { db, storage } from '../config/firebase.js';
 import { 
   collection, doc, setDoc, deleteDoc, getDocs, where, 
-  onSnapshot, query, orderBy, limit, startAfter, serverTimestamp 
+  onSnapshot, query, orderBy, limit, startAfter, getCountFromServer, serverTimestamp 
 } from 'firebase/firestore';
 import { compressImage } from '../utils/imageCompressor.js';
+import { MOCK_GALLERY_PHOTOS } from '../data/mockGalleryData.js';
+import { MITUFAYA_FRAMES } from '../data/eventFrames.js';
 
 let isSubmissionCloudQuotaExhausted = false;
+
+// Dev-only in-memory dummy dataset for testing pagination locally via ?dummy=100
+let cachedDevDummyKey = null;
+let cachedDevDummyList = null;
+
+function getDevDummyCount() {
+  if (!import.meta.env.DEV || typeof window === 'undefined') return 0;
+  try {
+    const raw = new URLSearchParams(window.location.search).get('dummy');
+    const parsed = parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed > 0 ? Math.min(parsed, 500) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function getDevDummySubmissions(eventSlug) {
+  const count = getDevDummyCount();
+  if (!count) return null;
+  const cleanSlug = eventSlug ? String(eventSlug).toLowerCase().trim() : 'anniversary-mitufaya-8th';
+  const cacheKey = `${cleanSlug}:${count}`;
+  if (cachedDevDummyKey === cacheKey && cachedDevDummyList) {
+    return cachedDevDummyList;
+  }
+
+  const samplePool = MOCK_GALLERY_PHOTOS.flatMap((m) => m.photos || []).filter(Boolean);
+  const frames = MITUFAYA_FRAMES;
+  const baseTime = Date.now();
+  const list = [];
+
+  for (let i = 0; i < count; i++) {
+    const frame = frames[i % frames.length];
+    const photoCount = frame?.photoCount || 3;
+    const photos = [];
+    for (let p = 0; p < photoCount; p++) {
+      photos.push(samplePool[(i + p) % samplePool.length]);
+    }
+    const ts = baseTime - i * 60_000;
+    list.push({
+      id: `dummy_${cleanSlug}_${i + 1}`,
+      localId: `dummy_${cleanSlug}_${i + 1}`,
+      eventSlug: cleanSlug,
+      guestName: `Tamu #${count - i}`,
+      message: '',
+      photos,
+      stripImage: null,
+      shortDate: new Date(ts).toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+      takenDate: new Date(ts).toLocaleString('id-ID'),
+      colorHex: '#FDFBF7',
+      stripStyle: 'graphic',
+      graphicFrameId: frame.id,
+      textHex: '#6B111F',
+      hasVoice: false,
+      voiceUrl: null,
+      voiceDuration: 0,
+      createdAt: ts,
+      syncedToCloud: true,
+    });
+  }
+
+  cachedDevDummyKey = cacheKey;
+  cachedDevDummyList = list;
+  return list;
+}
 
 const LOCAL_STORAGE_KEY = 'wedding_photobooth_submissions';
 const DELETED_IDS_KEY = 'sirklen_deleted_submission_ids';
@@ -311,6 +377,13 @@ export function subscribeSubmissions(callback, options = {}) {
   const cleanSlug = eventSlug ? String(eventSlug).toLowerCase().trim() : null;
   const safeLimit = Math.max(1, Number(limitCount) || 60);
 
+  // Dev-only ?dummy=100 simulation (no Firestore reads/writes)
+  const devDummy = getDevDummySubmissions(cleanSlug);
+  if (devDummy) {
+    callback(devDummy.slice(0, safeLimit));
+    return () => {};
+  }
+
   const matchesEvent = (item) => {
     if (!cleanSlug) return true;
     const itemSlug = (item?.eventSlug || '').toLowerCase().trim();
@@ -542,11 +615,23 @@ export function subscribeSubmissions(callback, options = {}) {
  */
 export async function fetchOlderSubmissions({ eventSlug, cursorCreatedAt, limitCount = 50 }) {
   const cleanSlug = eventSlug ? String(eventSlug).toLowerCase().trim() : null;
+  const safeLimit = Math.max(1, Number(limitCount) || 50);
+
+  // Dev-only ?dummy=100 pagination simulation
+  const devDummy = getDevDummySubmissions(cleanSlug);
+  if (devDummy) {
+    const cursorMs = getCreatedAtMs(cursorCreatedAt);
+    const older = devDummy.filter((item) => getCreatedAtMs(item.createdAt) < cursorMs);
+    const items = older.slice(0, safeLimit);
+    return {
+      items,
+      hasMore: older.length > safeLimit,
+    };
+  }
+
   if (!db || isSubmissionCloudQuotaExhausted || !cleanSlug || !cursorCreatedAt) {
     return { items: [], hasMore: false };
   }
-
-  const safeLimit = Math.max(1, Number(limitCount) || 50);
   try {
     const q = query(
       collection(db, 'submissions'),
@@ -582,5 +667,31 @@ export async function fetchOlderSubmissions({ eventSlug, cursorCreatedAt, limitC
       console.warn("[Sirklen Cloud] Older submissions fetch fallback:", err?.message || err);
     }
     return { items: [], hasMore: false };
+  }
+}
+
+/**
+ * Fetches exact total submission count for an event using Firestore aggregation
+ * (1 read per 1,000 docs, zero payload bandwidth).
+ */
+export async function fetchEventSubmissionsCount(eventSlug) {
+  const cleanSlug = eventSlug ? String(eventSlug).toLowerCase().trim() : null;
+  if (!cleanSlug) return null;
+
+  const devDummy = getDevDummySubmissions(cleanSlug);
+  if (devDummy) return devDummy.length;
+
+  if (!db || isSubmissionCloudQuotaExhausted) return null;
+
+  try {
+    const q = query(
+      collection(db, 'submissions'),
+      where('eventSlug', '==', cleanSlug)
+    );
+    const snapshot = await getCountFromServer(q);
+    return snapshot.data().count;
+  } catch (err) {
+    console.warn("[Sirklen Cloud] Count aggregation fallback:", err?.message || err);
+    return null;
   }
 }

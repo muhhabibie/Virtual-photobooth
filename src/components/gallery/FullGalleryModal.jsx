@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect, useRef } from 'react';
 import { ArrowLeft, Plus, Download, Share, Image as ImageIcon, ChevronRight, Volume2, Search, X, Calendar, Clock, Camera, Archive, Video, Loader2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useBooth } from '../../context/PhotoboothContext';
-import { getDeletedSubmissionIds, isSubmissionDeleted, fetchOlderSubmissions } from '../../services/submissionService';
+import { getDeletedSubmissionIds, isSubmissionDeleted, fetchOlderSubmissions, fetchEventSubmissionsCount } from '../../services/submissionService';
 import { useToast } from '../ui/Toast';
 import { exportEventSubmissionsZip } from '../../utils/zipExport';
 import SpotifyVoicePlayer from '../ui/SpotifyVoicePlayer';
@@ -152,6 +152,7 @@ export default function FullGalleryModal() {
   const [olderCloudSubmissions, setOlderCloudSubmissions] = useState([]);
   const [isLoadingMoreCloud, setIsLoadingMoreCloud] = useState(false);
   const [cloudHasNoMore, setCloudHasNoMore] = useState(false);
+  const [cloudTotalCount, setCloudTotalCount] = useState(null);
   const [videoProgress, setVideoProgress] = useState(0);
   const [videoStatusText, setVideoStatusText] = useState('');
   const [readyShareFile, setReadyShareFile] = useState(null);
@@ -171,7 +172,21 @@ export default function FullGalleryModal() {
     setOlderCloudSubmissions([]);
     setCloudHasNoMore(false);
     setVisibleLimit(24);
-  }, [activeEvent?.slug]);
+    const slug = activeEvent?.slug;
+    if (!slug || isDemoMode) {
+      setCloudTotalCount(null);
+      return;
+    }
+    let cancelled = false;
+    fetchEventSubmissionsCount(slug).then((count) => {
+      if (!cancelled && typeof count === 'number') {
+        setCloudTotalCount(count);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeEvent?.slug, isDemoMode]);
 
   const getModalFilenames = (item) => {
     const guest = sanitizeShareFilename(item?.guestName, 'Tamu');
@@ -808,42 +823,65 @@ export default function FullGalleryModal() {
             </div>
           ) : (
             <>
-              <div className="columns-2 sm:columns-3 md:columns-4 gap-3.5 sm:gap-5 space-y-3.5 sm:space-y-5">
-                {filteredList.slice(0, visibleLimit).map((item) => (
-                  <div
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5 sm:gap-5 items-start">
+                {filteredList.slice(0, visibleLimit).map((item, idx) => (
+                  <motion.div
                     key={item.id}
+                    initial={{ opacity: 0, y: 16, scale: 0.97 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    transition={{
+                      duration: 0.36,
+                      ease: [0.22, 1, 0.36, 1],
+                      delay: Math.min((idx % 24) * 0.018, 0.25),
+                    }}
                     onClick={() => setFullFrameModal(item)}
-                    className="break-inside-avoid inline-block w-full mb-3.5 sm:mb-5 cursor-pointer transform hover:-translate-y-1 transition-all duration-300"
+                    className="w-full cursor-pointer transform hover:-translate-y-1 transition-transform duration-300"
                   >
                     <PhotostripThumbnail
                       item={item}
                       activeEvent={activeEvent}
-                      className="w-full shadow-[0_14px_45px_rgba(0,0,0,0.85),0_0_20px_rgba(245,215,127,0.12)] border border-white/20 hover:border-amber-400/60"
+                      className="w-full shadow-[0_14px_45px_rgba(0,0,0,0.85),0_0_20px_rgba(245,215,127,0.12)] border border-white/20 hover:border-amber-400/60 transition-colors duration-300"
                     />
-                  </div>
+                  </motion.div>
                 ))}
               </div>
-              {(filteredList.length > visibleLimit || canFetchMoreCloud) && (
-                <div className="mt-6 flex justify-center">
-                  <button
-                    type="button"
-                    onClick={handleLoadMore}
-                    disabled={isLoadingMoreCloud}
-                    className="px-6 py-2.5 rounded-full bg-[#1C0A15] hover:bg-[#2C1020] disabled:opacity-60 border border-[#C4A46C]/50 text-[#F5D77F] text-xs font-serif font-bold shadow-lg active:scale-95 transition cursor-pointer inline-flex items-center gap-2"
+              {(filteredList.length > visibleLimit || canFetchMoreCloud) && (() => {
+                const shownCount = Math.min(visibleLimit, filteredList.length);
+                const totalKnown = !searchQuery && activeTypeFilter === 'all' && cloudTotalCount
+                  ? Math.max(filteredList.length, cloudTotalCount)
+                  : filteredList.length;
+                const remainingCount = Math.max(0, totalKnown - shownCount);
+                return (
+                  <motion.div
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.3 }}
+                    className="mt-8 mb-2 flex flex-col items-center gap-2.5"
                   >
-                    {isLoadingMoreCloud ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        Memuat foto lainnya...
-                      </>
-                    ) : filteredList.length > visibleLimit ? (
-                      `Muat Lebih Banyak (${filteredList.length - visibleLimit}${canFetchMoreCloud ? '+' : ''} foto tersisa)`
-                    ) : (
-                      'Muat Foto Lebih Lama'
-                    )}
-                  </button>
-                </div>
-              )}
+                    <p className="text-[11px] text-[#F5D77F]/70 tracking-wide">
+                      Menampilkan <span className="font-bold text-[#F5D77F]">{shownCount}</span> dari{' '}
+                      <span className="font-bold text-[#F5D77F]">{totalKnown}{canFetchMoreCloud && !cloudTotalCount ? '+' : ''}</span> foto
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleLoadMore}
+                      disabled={isLoadingMoreCloud}
+                      className="px-7 py-3 rounded-full bg-gradient-to-r from-[#260D1C] via-[#3A1328] to-[#260D1C] hover:from-[#341126] hover:to-[#341126] disabled:opacity-60 border border-[#C4A46C]/60 hover:border-[#F5D77F] text-[#F5D77F] text-xs font-serif font-bold tracking-wide shadow-[0_8px_28px_rgba(0,0,0,0.6),0_0_15px_rgba(245,215,127,0.12)] hover:shadow-[0_10px_32px_rgba(245,215,127,0.22)] active:scale-95 transition-all duration-300 cursor-pointer inline-flex items-center gap-2"
+                    >
+                      {isLoadingMoreCloud ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          Memuat foto lainnya...
+                        </>
+                      ) : remainingCount > 0 ? (
+                        `Muat Lebih Banyak (${remainingCount} foto tersisa)`
+                      ) : (
+                        'Muat Foto Lebih Lama'
+                      )}
+                    </button>
+                  </motion.div>
+                );
+              })()}
             </>
           )}
 

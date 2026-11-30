@@ -5,6 +5,7 @@ import { useBooth } from '../../context/PhotoboothContext';
 import { useToast } from '../ui/Toast';
 import { MOCK_GALLERY_PHOTOS } from '../../data/mockGalleryData';
 import PhotostripThumbnail from '../gallery/PhotostripThumbnail';
+import { fetchEventSubmissionsCount } from '../../services/submissionService';
 
 export default function EventGalleryFeed() {
   const { 
@@ -22,6 +23,25 @@ export default function EventGalleryFeed() {
   const { toast } = useToast();
 
   const coupleName = activeEvent?.displayName || 'Raka & Sabrina';
+  const [cloudTotalCount, setCloudTotalCount] = useState(null);
+
+  useEffect(() => {
+    const slug = activeEvent?.slug;
+    const isDemoEvent = !slug || slug === 'demo' || activeEvent?.isDemo;
+    if (isDemoEvent) {
+      setCloudTotalCount(null);
+      return;
+    }
+    let cancelled = false;
+    fetchEventSubmissionsCount(slug).then((count) => {
+      if (!cancelled && typeof count === 'number') {
+        setCloudTotalCount(count);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeEvent?.slug, activeEvent?.isDemo, savedSubmissions.length]);
 
   const handleShare = async () => {
     if (navigator.share) {
@@ -470,7 +490,7 @@ export default function EventGalleryFeed() {
           />
 
           <span className="drop-shadow-sm font-semibold tracking-wider">
-            Lihat Semua Galeri Foto Tamu ({baseCards.length} Foto)
+            Lihat Semua Galeri Foto Tamu ({Math.max(baseCards.length, cloudTotalCount || 0)} Foto)
           </span>
         </motion.button>
       </div>
