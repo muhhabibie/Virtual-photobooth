@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect, useRef } from 'react';
 import { ArrowLeft, Plus, Download, Share, Image as ImageIcon, ChevronRight, Volume2, Search, X, Calendar, Clock, Camera, Archive, Video, Loader2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useBooth } from '../../context/PhotoboothContext';
-import { getDeletedSubmissionIds, isSubmissionDeleted, fetchOlderSubmissions, fetchEventSubmissionsCount } from '../../services/submissionService';
+import { getDeletedSubmissionIds, isSubmissionDeleted, fetchOlderSubmissions, fetchEventSubmissionsCount, fetchSubmissionById } from '../../services/submissionService';
 import { useToast } from '../ui/Toast';
 import { exportEventSubmissionsZip } from '../../utils/zipExport';
 import SpotifyVoicePlayer from '../ui/SpotifyVoicePlayer';
@@ -20,6 +20,7 @@ import {
   videoBlobToShareFile,
   shareFileNativeOrFallback,
   openWhatsAppLinkShare,
+  buildGalleryShareUrl,
 } from '../../utils/shareMedia';
 import ShareFormatOptions from '../ui/ShareFormatOptions';
 import PriceListModal from '../ui/PriceListModal';
@@ -137,6 +138,8 @@ export default function FullGalleryModal() {
     activeEvent,
     isDemo,
     savedSubmissions,
+    deepLinkPhotoId,
+    clearDeepLinkPhotoId,
   } = useBooth();
   const { toast } = useToast();
 
@@ -542,6 +545,36 @@ export default function FullGalleryModal() {
     if (!userSubmission || isSubmissionDeleted(userSubmission, null, deletedSet) || hiddenMockIds.includes(userSubmission.id)) return baseList;
     return [userSubmission, ...baseList.filter(s => s.id !== userSubmission.id)];
   }, [userSubmission, baseList, hiddenMockIds]);
+
+  // Open specific photo lightbox automatically when arriving from a shared WhatsApp link (?photo=...)
+  useEffect(() => {
+    if (!galleryModalOpen || !deepLinkPhotoId) return;
+    const targetId = String(deepLinkPhotoId);
+    const localMatch = fullList.find(
+      (item) => String(item.id) === targetId || String(item.localId) === targetId
+    );
+    if (localMatch) {
+      setFullFrameModal(localMatch);
+      clearDeepLinkPhotoId();
+      return;
+    }
+
+    let cancelled = false;
+    fetchSubmissionById(targetId).then((fetched) => {
+      if (cancelled) return;
+      if (fetched) {
+        setOlderCloudSubmissions((prev) => {
+          const seen = new Set(prev.map((x) => String(x.localId || x.id)));
+          return seen.has(String(fetched.localId || fetched.id)) ? prev : [...prev, fetched];
+        });
+        setFullFrameModal(fetched);
+      }
+      clearDeepLinkPhotoId();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [galleryModalOpen, deepLinkPhotoId, fullList, clearDeepLinkPhotoId]);
 
   // Handle Bulk ZIP Download from Full Gallery
   const handleDownloadZip = async () => {
@@ -1131,7 +1164,7 @@ export default function FullGalleryModal() {
                             const eventTitle = activeEvent?.displayName || 'Photobooth Event';
                             openWhatsAppLinkShare({
                               text: `Lihat foto strip dari ${fullFrameModal.guestName || 'tamu'} di ${eventTitle}:`,
-                              url: window.location.href,
+                              url: buildGalleryShareUrl({ photoId: fullFrameModal.id || fullFrameModal.localId }),
                             });
                             setActionSheetMode(null);
                           }}

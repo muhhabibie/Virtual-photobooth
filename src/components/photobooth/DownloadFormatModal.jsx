@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Image as ImageIcon, Video, Mic, Download, Share, Loader2, AlertCircle } from 'lucide-react';
+import { X, Image as ImageIcon, Video, Download, Share, Loader2, AlertCircle } from 'lucide-react';
 import { generatePhotostripVideo } from '../../utils/videoGenerator';
 import {
   SOCIAL_CARD_SPECS,
@@ -10,6 +10,7 @@ import {
   videoBlobToShareFile,
   shareFileNativeOrFallback,
   openWhatsAppLinkShare,
+  buildGalleryShareUrl,
 } from '../../utils/shareMedia';
 import ShareFormatOptions from '../ui/ShareFormatOptions';
 import { useToast } from '../ui/Toast';
@@ -20,6 +21,7 @@ export default function DownloadFormatModal({
   photoCanvas,
   voiceUrl,
   voiceBlob = null,
+  submissionId = null,
   guestName = 'Tamu Undangan',
   coupleName = 'Sabrina & Raka',
   eventName = 'The Wedding',
@@ -174,34 +176,6 @@ export default function DownloadFormatModal({
       setVideoError('Gagal memproses video pada browser ini. Silakan unduh foto strip JPG secara terpisah.');
       setIsProcessingVideo(false);
       toast('Gagal memproses video', 'error');
-    }
-  };
-
-  // 3. Download Audio Voice Note Only
-  const handleDownloadAudioOnly = async () => {
-    if (isDemo) {
-      toast('Di mode demo tidak bisa download audio. Yuk pesan paket untuk acaramu!', 'warning');
-      if (onOpenDemoModal) onOpenDemoModal();
-      return;
-    }
-    if (!voiceUrl) {
-      toast('Rekaman suara tidak ditemukan.', 'warning');
-      return;
-    }
-
-    try {
-      let blob = voiceBlob;
-      if (!blob) {
-        const res = await fetch(voiceUrl);
-        blob = await res.blob();
-      }
-      const ext = blob?.type?.includes('mp4') || voiceUrl?.includes('mp4') ? 'mp4' : 'webm';
-      const filename = `${sanitizeShareFilename(filenamePrefix)}_suara.${ext}`;
-      triggerFileDownload(blob, filename);
-      toast(`Pesan suara berhasil diunduh (${filename})`, 'success');
-      onClose();
-    } catch {
-      toast('Gagal mengunduh audio', 'error');
     }
   };
 
@@ -463,8 +437,8 @@ export default function DownloadFormatModal({
                 onSelectVoiceVideo={handleShareVideoWithAudio}
                 onSelectWhatsAppLink={() => {
                   openWhatsAppLinkShare({
-                    text: `Abadikan momen bersama di photobooth ${coupleName}! Lihat galeri:`,
-                    url: window.location.href,
+                    text: `Abadikan momen bersama di photobooth ${coupleName}! Lihat fotonya di galeri:`,
+                    url: buildGalleryShareUrl({ photoId: submissionId }),
                   });
                   onClose();
                 }}
@@ -540,33 +514,6 @@ export default function DownloadFormatModal({
 
                   <div className="w-7 h-7 rounded-full bg-white/[0.08] group-hover:bg-white text-white/70 group-hover:text-black flex items-center justify-center flex-shrink-0 transition">
                     <Download size={14} />
-                  </div>
-                </button>
-              )}
-
-              {/* Option 3: Voice Note Audio Only */}
-              {hasVoice && (
-                <button
-                  type="button"
-                  onClick={handleDownloadAudioOnly}
-                  className="w-full p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.07] active:scale-[0.98] border border-white/[0.05] transition flex items-center justify-between gap-3 text-left group cursor-pointer"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-8 h-8 rounded-xl bg-white/[0.06] flex items-center justify-center text-white/70 flex-shrink-0">
-                      <Mic size={15} />
-                    </div>
-                    <div className="min-w-0">
-                      <span className="text-xs font-medium text-white/80">
-                        Pesan Suara Saja
-                      </span>
-                      <p className="text-[10.5px] text-white/40 truncate">
-                        File rekaman audio asli
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 text-white/40 group-hover:text-white transition">
-                    <Download size={13} />
                   </div>
                 </button>
               )}

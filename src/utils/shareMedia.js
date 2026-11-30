@@ -268,6 +268,22 @@ export async function shareFileNativeOrFallback({ file, title, text }) {
   return { status: 'fallback_downloaded', file };
 }
 
+export function buildGalleryShareUrl({ photoId = null } = {}) {
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('qr');
+    url.searchParams.set('gallery', '1');
+    if (photoId) {
+      url.searchParams.set('photo', String(photoId));
+    } else {
+      url.searchParams.delete('photo');
+    }
+    return url.toString();
+  } catch {
+    return window.location.href;
+  }
+}
+
 export function openWhatsAppLinkShare({ text, url }) {
   const fullText = [text, url].filter(Boolean).join(' ').trim();
   const waUrl = `https://wa.me/?text=${encodeURIComponent(fullText)}`;

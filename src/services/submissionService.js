@@ -3,7 +3,7 @@
 
 import { db, storage } from '../config/firebase.js';
 import { 
-  collection, doc, setDoc, deleteDoc, getDocs, where, 
+  collection, doc, setDoc, deleteDoc, getDoc, getDocs, where, 
   onSnapshot, query, orderBy, limit, startAfter, getCountFromServer, serverTimestamp 
 } from 'firebase/firestore';
 import { compressImage } from '../utils/imageCompressor.js';
@@ -692,6 +692,40 @@ export async function fetchEventSubmissionsCount(eventSlug) {
     return snapshot.data().count;
   } catch (err) {
     console.warn("[Sirklen Cloud] Count aggregation fallback:", err?.message || err);
+    return null;
+  }
+}
+
+/**
+ * Fetches a single submission by ID (for direct WhatsApp deep-links to older gallery photos).
+ */
+export async function fetchSubmissionById(submissionId) {
+  if (!submissionId) return null;
+  const targetId = String(submissionId);
+  const deletedSet = getDeletedSubmissionIds();
+
+  const devDummy = getDevDummySubmissions(null);
+  if (devDummy) {
+    const foundDummy = devDummy.find((item) => String(item.id) === targetId || String(item.localId) === targetId);
+    return foundDummy || null;
+  }
+
+  const localFound = getLocalSubmissions().find(
+    (item) => (String(item.id) === targetId || String(item.localId) === targetId) && !isSubmissionDeleted(item, null, deletedSet)
+  );
+  if (localFound) return localFound;
+
+  if (!db || isSubmissionCloudQuotaExhausted) return null;
+
+  try {
+    const snap = await getDoc(doc(db, 'submissions', targetId));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    const item = { id: String(snap.id), ...data };
+    if (data.isDeleted || isSubmissionDeleted(item, null, deletedSet)) return null;
+    return item;
+  } catch (err) {
+    console.warn("[Sirklen Cloud] Single submission fetch fallback:", err?.message || err);
     return null;
   }
 }

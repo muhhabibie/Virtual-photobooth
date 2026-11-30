@@ -29,6 +29,7 @@ export default function StepResult() {
     stripStyle,
     voiceUrl,
     voiceBlob,
+    lastSavedSubmissionId,
     activeEvent,
     isDemo,
     submitSession,
@@ -519,6 +520,7 @@ export default function StepResult() {
         photoCanvas={getExportCanvas}
         voiceUrl={voiceUrl}
         voiceBlob={voiceBlob}
+        submissionId={lastSavedSubmissionId}
         guestName={guestName || (isWedding ? 'Tamu Undangan' : (activeEvent?.displayName || 'Pengunjung'))}
         coupleName={getEventDisplayName(activeEvent) || 'Sabrina & Raka'}
         eventName={getEventHeaderTitle(activeEvent) || 'The Wedding'}

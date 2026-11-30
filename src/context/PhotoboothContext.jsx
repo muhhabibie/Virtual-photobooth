@@ -583,7 +583,23 @@ export function PhotoboothProvider({ children }) {
   const [voiceDuration, setVoiceDuration] = useState(0);
 
   const [boothOpen, setBoothOpen] = useState(false);
-  const [galleryModalOpen, setGalleryModalOpen] = useState(false);
+  const [galleryModalOpen, setGalleryModalOpen] = useState(() => {
+    try {
+      const p = new URLSearchParams(window.location.search);
+      return p.get('gallery') === '1' || Boolean(p.get('photo'));
+    } catch {
+      return false;
+    }
+  });
+  const [deepLinkPhotoId, setDeepLinkPhotoId] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('photo') || null;
+    } catch {
+      return null;
+    }
+  });
+  const clearDeepLinkPhotoId = useCallback(() => setDeepLinkPhotoId(null), []);
+  const [lastSavedSubmissionId, setLastSavedSubmissionId] = useState(null);
   const [currentStep, setCurrentStepState] = useState('frames');
   const isPopstateHandlingRef = useRef(false);
   // Track how many history entries booth has pushed so closeBooth() can jump past them all
@@ -863,6 +879,7 @@ export function PhotoboothProvider({ children }) {
     // Immediately update local React state with the newly created submission
     // This ensures visitor gallery updates IMMEDIATELY without waiting or requiring a manual page refresh!
     if (result) {
+      setLastSavedSubmissionId(result.id || result.localId || null);
       setSavedSubmissions(prev => {
         const filtered = prev.filter(s => s.id !== result.id && s.id !== result.localId);
         return [result, ...filtered];
@@ -947,9 +964,10 @@ export function PhotoboothProvider({ children }) {
       voiceBlob, setVoiceBlob,
       voiceUrl, setVoiceUrl,
       voiceDuration, setVoiceDuration,
-      savedSubmissions, submitSession, deleteSubmission,
+      savedSubmissions, submitSession, deleteSubmission, lastSavedSubmissionId,
       boothOpen, setBoothOpen, openBooth, closeBooth, goBack,
       galleryModalOpen, openGalleryModal, closeGalleryModal,
+      deepLinkPhotoId, clearDeepLinkPhotoId,
       currentStep, setCurrentStep,
       customFrame: activeEvent?.customFrame || null,
       reset,
