@@ -4,7 +4,7 @@
 import { db, storage } from '../config/firebase.js';
 import { 
   collection, doc, setDoc, deleteDoc, getDocs, where, 
-  onSnapshot, query, orderBy, serverTimestamp 
+  onSnapshot, query, orderBy, limit, serverTimestamp 
 } from 'firebase/firestore';
 import { compressImage } from '../utils/imageCompressor.js';
 
@@ -291,28 +291,54 @@ export async function deleteSubmission(submissionId, localId) {
   return true;
 }
 
-// Subscribe to real-time submissions stream with cross-device deletion sync
-export function subscribeSubmissions(callback) {
+function getCreatedAtMs(val) {
+  if (!val) return 0;
+  if (typeof val === 'number') return val;
+  if (typeof val?.toMillis === 'function') return val.toMillis();
+  if (typeof val?.seconds === 'number') return val.seconds * 1000;
+  const parsed = Date.parse(val);
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+// Subscribe to real-time submissions stream with event scoping, limit, and cross-device deletion sync
+export function subscribeSubmissions(callback, options = {}) {
+  const {
+    eventSlug = null,
+    limitCount = 60,
+    skipCloud = false,
+  } = options || {};
+
+  const cleanSlug = eventSlug ? String(eventSlug).toLowerCase().trim() : null;
+  const safeLimit = Math.max(1, Number(limitCount) || 60);
+
+  const matchesEvent = (item) => {
+    if (!cleanSlug) return true;
+    const itemSlug = (item?.eventSlug || '').toLowerCase().trim();
+    const itemEventId = (item?.eventId || '').toLowerCase().trim();
+    return itemSlug === cleanSlug || itemEventId === cleanSlug;
+  };
+
   // In-memory reference of currently active submissions for this subscription
   let activeSubmissionsList = [];
 
-  // Always trigger immediate initial callback with local data (filtered by deleted IDs)
+  // Always trigger immediate initial callback with local data (filtered by deleted IDs & eventSlug)
   try {
     const deletedSet = getDeletedSubmissionIds();
-    activeSubmissionsList = getLocalSubmissions().filter(item => 
-      !isSubmissionDeleted(item, null, deletedSet)
+    activeSubmissionsList = getLocalSubmissions().filter(item =>
+      !isSubmissionDeleted(item, null, deletedSet) && matchesEvent(item)
     );
     callback(activeSubmissionsList);
   } catch (e) {
     console.warn("Initial local submissions callback error:", e);
   }
 
-  if (!db || isSubmissionCloudQuotaExhausted) {
+  if (skipCloud || !db || isSubmissionCloudQuotaExhausted) {
     return () => {};
   }
 
   let unsubSubmissions = null;
   let unsubDeleted = null;
+  let isDisposed = false;
 
   try {
     // 1. Real-time listener on deleted_submissions (Notified immediately when ANY device deletes a photo)
@@ -349,8 +375,7 @@ export function subscribeSubmissions(callback) {
           const cleaned = existing.filter(item => !isSubmissionDeleted(item, null, deletedSet));
           localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(cleaned));
 
-          // CRITICAL MULTI-DEVICE FIX: Update in-memory active submissions and CALL CALLBACK!
-          // This causes the other device (laptop or mobile) to IMMEDIATELY re-render without page refresh!
+          // Update in-memory active submissions and notify immediately
           activeSubmissionsList = activeSubmissionsList.filter(item => !isSubmissionDeleted(item, null, deletedSet));
           callback(activeSubmissionsList);
         }
@@ -361,34 +386,38 @@ export function subscribeSubmissions(callback) {
       console.warn("Deleted submissions stream warning:", err?.message || err);
     });
 
-    // 2. Real-time listener on active submissions
-    const q = query(collection(db, 'submissions'), orderBy('createdAt', 'desc'));
-    unsubSubmissions = onSnapshot(q, (snapshot) => {
+    const handleSnapshot = (snapshot, { sortInClient = false } = {}) => {
       try {
         const deletedSet = getDeletedSubmissionIds();
 
         // Extract valid cloud items
-        const cloudData = [];
+        let cloudData = [];
         snapshot.docs.forEach(docSnap => {
           const data = docSnap.data();
           const docId = String(docSnap.id);
           const localId = data.localId ? String(data.localId) : null;
-          // If this doc was deleted on any device, ignore it
           if (deletedSet.has(docId) || (localId && deletedSet.has(localId)) || data.isDeleted) {
             return;
           }
           cloudData.push({ id: docId, ...data });
         });
 
-        // Get local submissions (filtered by deletedSet)
-        const localData = getLocalSubmissions().filter(item => 
-          !isSubmissionDeleted(item, null, deletedSet)
+        if (sortInClient && cloudData.length > 1) {
+          cloudData.sort((a, b) => getCreatedAtMs(b.createdAt) - getCreatedAtMs(a.createdAt));
+        }
+        if (cloudData.length > safeLimit) {
+          cloudData = cloudData.slice(0, safeLimit);
+        }
+
+        const allLocal = getLocalSubmissions();
+        const localData = allLocal.filter(item =>
+          !isSubmissionDeleted(item, null, deletedSet) && matchesEvent(item)
         );
 
         const seen = new Set();
         const merged = [];
 
-        // Add all cloud data first (Cloud is the authoritative source of truth for multi-device sync)
+        // Cloud is authoritative source of truth for multi-device sync
         for (const item of cloudData) {
           const key = String(item.localId || item.id);
           if (!seen.has(key)) {
@@ -397,16 +426,16 @@ export function subscribeSubmissions(callback) {
           }
         }
 
-        // Only merge local items that were genuinely created offline and NOT yet synced.
-        // If an item was ALREADY synced to cloud before, but is now missing from cloud:
-        // That means it was DELETED by another device! Do NOT resurrect it!
+        // Only merge local items created offline and NOT yet synced (avoid resurrecting deleted items)
         for (const item of localData) {
           const key = String(item.localId || item.id);
           if (!seen.has(key)) {
             if (item.syncedToCloud) {
-              // It was deleted on another device! Purge from local state!
-              deletedSet.add(String(item.id));
-              if (item.localId) deletedSet.add(String(item.localId));
+              // If querying full list (or within limit), treat missing synced item as deleted elsewhere
+              if (!cleanSlug || merged.length < safeLimit) {
+                deletedSet.add(String(item.id));
+                if (item.localId) deletedSet.add(String(item.localId));
+              }
             } else {
               seen.add(key);
               merged.push(item);
@@ -414,10 +443,13 @@ export function subscribeSubmissions(callback) {
           }
         }
 
-        // Keep local storage clean
         saveDeletedSubmissionIds(deletedSet);
         try {
-          const toStoreLocally = [...merged].slice(0, 30);
+          // Preserve offline items from other events while keeping local cache fresh
+          const otherEventsLocal = cleanSlug
+            ? allLocal.filter(item => !matchesEvent(item) && !isSubmissionDeleted(item, null, deletedSet))
+            : [];
+          const toStoreLocally = [...merged, ...otherEventsLocal].slice(0, 30);
           localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(toStoreLocally));
         } catch (_) {}
 
@@ -425,26 +457,73 @@ export function subscribeSubmissions(callback) {
         callback(merged);
       } catch (err) {
         console.warn("Error processing submissions snapshot:", err);
-        const fallback = getLocalSubmissions().filter(item => !isSubmissionDeleted(item));
+        const fallback = getLocalSubmissions().filter(item => !isSubmissionDeleted(item) && matchesEvent(item));
         activeSubmissionsList = fallback;
         callback(fallback);
       }
-    }, (err) => {
-      if (err?.code === 'resource-exhausted' || err?.message?.includes('Quota exceeded')) {
-        isSubmissionCloudQuotaExhausted = true;
-        console.warn("[Sirklen Cloud] Firestore quota limit reached. Pausing live subscription; running on LocalStorage.");
-        if (unsubSubmissions) {
-          try { unsubSubmissions(); } catch (_) {}
+    };
+
+    const attachSubmissionsListener = (useOrderedEventQuery) => {
+      if (isDisposed) return;
+      if (unsubSubmissions) {
+        try { unsubSubmissions(); } catch (_) {}
+        unsubSubmissions = null;
+      }
+
+      let q;
+      let sortInClient = false;
+      if (cleanSlug) {
+        if (useOrderedEventQuery) {
+          q = query(
+            collection(db, 'submissions'),
+            where('eventSlug', '==', cleanSlug),
+            orderBy('createdAt', 'desc'),
+            limit(safeLimit)
+          );
+        } else {
+          // Single-field equality query works automatically without needing a Firestore composite index
+          q = query(
+            collection(db, 'submissions'),
+            where('eventSlug', '==', cleanSlug)
+          );
+          sortInClient = true;
         }
       } else {
-        console.warn("[Sirklen Cloud] Submissions subscription fallback:", err?.message || err);
+        q = query(collection(db, 'submissions'), orderBy('createdAt', 'desc'), limit(safeLimit));
       }
-      const fallback = getLocalSubmissions().filter(item => !isSubmissionDeleted(item));
-      activeSubmissionsList = fallback;
-      callback(fallback);
-    });
+
+      unsubSubmissions = onSnapshot(
+        q,
+        (snapshot) => handleSnapshot(snapshot, { sortInClient }),
+        (err) => {
+          // If composite index (eventSlug + createdAt) is not yet created in Firebase Console,
+          // automatically fall back to single-field index query without breaking live sync.
+          if (cleanSlug && useOrderedEventQuery && err?.code === 'failed-precondition') {
+            console.info("[Sirklen Cloud] Composite index pending; switching to eventSlug-filtered query.");
+            attachSubmissionsListener(false);
+            return;
+          }
+
+          if (err?.code === 'resource-exhausted' || err?.message?.includes('Quota exceeded')) {
+            isSubmissionCloudQuotaExhausted = true;
+            console.warn("[Sirklen Cloud] Firestore quota limit reached. Pausing live subscription; running on LocalStorage.");
+            if (unsubSubmissions) {
+              try { unsubSubmissions(); } catch (_) {}
+            }
+          } else {
+            console.warn("[Sirklen Cloud] Submissions subscription fallback:", err?.message || err);
+          }
+          const fallback = getLocalSubmissions().filter(item => !isSubmissionDeleted(item) && matchesEvent(item));
+          activeSubmissionsList = fallback;
+          callback(fallback);
+        }
+      );
+    };
+
+    attachSubmissionsListener(true);
 
     return () => {
+      isDisposed = true;
       if (unsubSubmissions) {
         try { unsubSubmissions(); } catch (_) {}
       }

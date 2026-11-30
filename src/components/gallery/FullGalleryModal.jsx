@@ -148,6 +148,7 @@ export default function FullGalleryModal() {
   const [isDownloadingStrip, setIsDownloadingStrip] = useState(false);
   const [isDownloadingVideo, setIsDownloadingVideo] = useState(false);
   const [actionSheetMode, setActionSheetMode] = useState(null); // null | 'share' | 'download'
+  const [visibleLimit, setVisibleLimit] = useState(24);
   const [videoProgress, setVideoProgress] = useState(0);
   const [videoStatusText, setVideoStatusText] = useState('');
   const [readyShareFile, setReadyShareFile] = useState(null);
@@ -750,21 +751,34 @@ export default function FullGalleryModal() {
               <p className="text-xs text-gray-400">Coba ubah kata kunci pencarian atau filter tipe strip.</p>
             </div>
           ) : (
-            <div className="columns-2 sm:columns-3 md:columns-4 gap-3.5 sm:gap-5 space-y-3.5 sm:space-y-5">
-              {filteredList.map((item) => (
-                <div
-                  key={item.id}
-                  onClick={() => setFullFrameModal(item)}
-                  className="break-inside-avoid inline-block w-full mb-3.5 sm:mb-5 cursor-pointer transform hover:-translate-y-1 transition-all duration-300"
-                >
-                  <PhotostripThumbnail
-                    item={item}
-                    activeEvent={activeEvent}
-                    className="w-full shadow-[0_14px_45px_rgba(0,0,0,0.85),0_0_20px_rgba(245,215,127,0.12)] border border-white/20 hover:border-amber-400/60"
-                  />
+            <>
+              <div className="columns-2 sm:columns-3 md:columns-4 gap-3.5 sm:gap-5 space-y-3.5 sm:space-y-5">
+                {filteredList.slice(0, visibleLimit).map((item) => (
+                  <div
+                    key={item.id}
+                    onClick={() => setFullFrameModal(item)}
+                    className="break-inside-avoid inline-block w-full mb-3.5 sm:mb-5 cursor-pointer transform hover:-translate-y-1 transition-all duration-300"
+                  >
+                    <PhotostripThumbnail
+                      item={item}
+                      activeEvent={activeEvent}
+                      className="w-full shadow-[0_14px_45px_rgba(0,0,0,0.85),0_0_20px_rgba(245,215,127,0.12)] border border-white/20 hover:border-amber-400/60"
+                    />
+                  </div>
+                ))}
+              </div>
+              {filteredList.length > visibleLimit && (
+                <div className="mt-6 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => setVisibleLimit(prev => prev + 24)}
+                    className="px-6 py-2.5 rounded-full bg-[#1C0A15] hover:bg-[#2C1020] border border-[#C4A46C]/50 text-[#F5D77F] text-xs font-serif font-bold shadow-lg active:scale-95 transition cursor-pointer"
+                  >
+                    Muat Lebih Banyak ({filteredList.length - visibleLimit} foto tersisa)
+                  </button>
                 </div>
-              ))}
-            </div>
+              )}
+            </>
           )}
 
         </div>

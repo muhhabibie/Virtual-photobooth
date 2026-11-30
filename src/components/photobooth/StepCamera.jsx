@@ -1108,6 +1108,43 @@ export default function StepCamera() {
               </div>
             )}
 
+            {/* Camera Error / Permission Denied Fallback Overlay */}
+            {cameraError && (
+              <div className="absolute inset-0 bg-[#14070C]/95 flex flex-col items-center justify-center gap-2.5 p-4 text-center z-30">
+                <div className="w-11 h-11 rounded-full bg-rose-950/80 flex items-center justify-center border border-rose-400/50">
+                  <Camera size={20} className="text-rose-300" />
+                </div>
+                <div className="space-y-1 max-w-[260px]">
+                  <p className="text-xs sm:text-sm font-serif font-bold text-amber-200">
+                    Kamera Tidak Dapat Diakses
+                  </p>
+                  <p className="text-[10px] sm:text-[11px] text-gray-300 font-sans leading-relaxed">
+                    Pastikan izin kamera sudah diaktifkan. Jika membuka dari WA/IG/Scanner QR, salin link dan buka di Google Chrome atau Safari.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2 mt-1">
+                  <button
+                    type="button"
+                    onClick={initCamera}
+                    className="px-3.5 py-1.5 rounded-full bg-gradient-to-r from-[#6B111F] to-[#8A1828] border border-amber-400/50 text-[#F5D77F] text-[11px] font-serif font-bold flex items-center gap-1.5 active:scale-95 transition cursor-pointer shadow-md"
+                  >
+                    <RefreshCw size={12} />
+                    <span>Coba Lagi</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(window.location.href);
+                      toast('Link disalin! Tempel & buka di Chrome / Safari.', 'info');
+                    }}
+                    className="px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/25 text-white text-[11px] font-sans font-semibold active:scale-95 transition cursor-pointer"
+                  >
+                    Salin Link Browser
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Instagram Style Swipe Toast / Floating Active Filter Toast */}
             {swipeToast ? (
               <div className="absolute inset-x-0 top-5 z-30 flex justify-center pointer-events-none animate-bounce">
@@ -1381,7 +1418,7 @@ export default function StepCamera() {
           {/* Center: Tap Hint or Capturing Status */}
           <div className="text-center pointer-events-none px-2">
             <span className="text-[8px] sm:text-[9px] font-mono tracking-widest text-white/50 uppercase">
-              {capturing ? 'Memotret...' : (!isCameraReady ? 'Menyiapkan Kamera...' : 'Ketuk Lingkaran untuk Memotret')}
+              {capturing ? 'Memotret...' : (cameraError ? 'Kamera Belum Terhubung' : (!isCameraReady ? 'Menyiapkan Kamera...' : 'Ketuk Lingkaran untuk Memotret'))}
             </span>
           </div>
 

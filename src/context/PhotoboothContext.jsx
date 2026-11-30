@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { subscribeSubmissions, saveSubmission, getLocalSubmissions, deleteSubmission as removeSubmissionService } from '../services/submissionService';
-import { syncEventToCloud, subscribeCloudEvents, saveLocalEvents, deleteEventFromCloud } from '../services/eventService';
+import { syncEventToCloud, subscribeCloudEvents, subscribeSingleCloudEvent, saveLocalEvents, deleteEventFromCloud } from '../services/eventService';
 import { INITIAL_EVENTS, PACKAGES, DEFAULT_HERO_PHOTOS, DEMO_EVENT } from '../data/mockEvents';
 import { renderMasterPhotoStrip, renderBotanicalWeddingStrip } from '../utils/stripRenderer';
 import { getEventGraphicFrames, preloadEventFrames } from '../data/eventFrames';
@@ -61,54 +61,6 @@ export function PhotoboothProvider({ children }) {
   }, [events]);
 
   const [isEventsLoading, setIsEventsLoading] = useState(true);
-
-  // Subscribe to real-time events stream from Cloud Firestore (cross-device sync)
-  useEffect(() => {
-    const unsubscribe = subscribeCloudEvents((cloudEvents) => {
-      setEvents(prev => {
-        const cloudMap = new Map(cloudEvents.map(c => [c.slug.toLowerCase(), c]));
-        let hasChanges = false;
-        const merged = prev.map(evt => {
-          const match = cloudMap.get(evt.slug.toLowerCase());
-          if (match) {
-            hasChanges = true;
-            const isMitufaya = evt.slug.toLowerCase().includes('mitufaya');
-            return {
-              ...evt,
-              ...match,
-              formattedDate: isMitufaya ? '1-6 Desember 2026' : (match.formattedDate || evt.formattedDate),
-              heroPhotos: (match.heroPhotos && match.heroPhotos.length > 0) ? match.heroPhotos : evt.heroPhotos,
-            };
-          }
-          return evt;
-        });
-
-        cloudEvents.forEach(c => {
-          if (!merged.some(e => e.slug.toLowerCase() === c.slug.toLowerCase())) {
-            hasChanges = true;
-            merged.push(c);
-          }
-        });
-
-        if (hasChanges) {
-          saveLocalEvents(merged);
-          return merged;
-        }
-        return prev;
-      });
-    }, () => {
-      setIsEventsLoading(false);
-    });
-
-    const timer = setTimeout(() => {
-      setIsEventsLoading(false);
-    }, 1500);
-
-    return () => {
-      if (typeof unsubscribe === 'function') unsubscribe();
-      clearTimeout(timer);
-    };
-  }, []);
 
   // Intro Animation State for synchronizing staggered content reveals
   const [introReady, setIntroReady] = useState(false);
@@ -193,6 +145,71 @@ export function PhotoboothProvider({ children }) {
   const currentRoute = routeState.route; // 'admin' | 'setup' | 'event' | 'invalid'
   const currentSlug = routeState.slug;
   const isDemo = routeState.isDemo || currentSlug === 'demo';
+
+  // Subscribe to Cloud Firestore events scoped by route (single event doc for guest pages, full collection only for admin)
+  useEffect(() => {
+    if (isDemo || currentRoute === 'invalid') {
+      setIsEventsLoading(false);
+      return;
+    }
+
+    const mergeEventList = (incomingList) => {
+      setEvents(prev => {
+        const cloudMap = new Map(incomingList.map(c => [(c.slug || '').toLowerCase(), c]));
+        let hasChanges = false;
+        const merged = prev.map(evt => {
+          const match = cloudMap.get((evt.slug || '').toLowerCase());
+          if (match) {
+            hasChanges = true;
+            const isMitufaya = (evt.slug || '').toLowerCase().includes('mitufaya');
+            return {
+              ...evt,
+              ...match,
+              formattedDate: isMitufaya ? '1-6 Desember 2026' : (match.formattedDate || evt.formattedDate),
+              heroPhotos: (match.heroPhotos && match.heroPhotos.length > 0) ? match.heroPhotos : evt.heroPhotos,
+            };
+          }
+          return evt;
+        });
+
+        incomingList.forEach(c => {
+          const cSlug = (c.slug || '').toLowerCase();
+          if (cSlug && !merged.some(e => (e.slug || '').toLowerCase() === cSlug)) {
+            hasChanges = true;
+            merged.push(c);
+          }
+        });
+
+        if (hasChanges) {
+          saveLocalEvents(merged);
+          return merged;
+        }
+        return prev;
+      });
+    };
+
+    let unsubscribe = null;
+    if (currentRoute === 'admin') {
+      unsubscribe = subscribeCloudEvents(mergeEventList, () => setIsEventsLoading(false));
+    } else if (currentSlug) {
+      unsubscribe = subscribeSingleCloudEvent(
+        currentSlug,
+        (singleEvent) => mergeEventList([singleEvent]),
+        () => setIsEventsLoading(false)
+      );
+    } else {
+      setIsEventsLoading(false);
+    }
+
+    const timer = setTimeout(() => {
+      setIsEventsLoading(false);
+    }, 1500);
+
+    return () => {
+      if (typeof unsubscribe === 'function') unsubscribe();
+      clearTimeout(timer);
+    };
+  }, [currentRoute, currentSlug, isDemo]);
 
   // Active Event Object
   const activeEvent = useMemo(() => {
@@ -780,12 +797,18 @@ export function PhotoboothProvider({ children }) {
   const [savedSubmissions, setSavedSubmissions] = useState(() => getLocalSubmissions());
 
   useEffect(() => {
-    // Always subscribe to live stream for real-time multi-device sync (HP <-> Laptop)
+    // Scope real-time submissions stream to the active event on guest routes to minimize bandwidth & Firestore reads
+    const subOptions = currentRoute === 'admin'
+      ? { limitCount: 250 }
+      : (currentRoute === 'event' && !isDemo && currentSlug)
+        ? { eventSlug: currentSlug, limitCount: 50 }
+        : { eventSlug: isDemo ? 'demo' : currentSlug, skipCloud: true };
+
     const unsubscribe = subscribeSubmissions((items) => {
       setSavedSubmissions(items);
-    });
+    }, subOptions);
     return () => unsubscribe();
-  }, []);
+  }, [currentRoute, currentSlug, isDemo]);
 
   const submitSession = useCallback(async (extraData = {}) => {
     if (capturedPhotos.length === 0 || isEventExpired) return null;

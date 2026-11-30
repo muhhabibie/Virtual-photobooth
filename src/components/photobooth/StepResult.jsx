@@ -51,6 +51,8 @@ export default function StepResult() {
   const [showDownloadModal, setShowDownloadModal] = useState(false);
   const [modalInitialMode, setModalInitialMode] = useState('download');
   const isDemoMode = Boolean(isDemo || activeEvent?.isDemo || activeEvent?.slug === 'demo');
+  const isWedding = (activeEvent?.eventType || 'wedding') === 'wedding' &&
+    !(activeEvent?.slug || '').toLowerCase().includes('mitufaya');
 
   const filterCarouselRef = useRef(null);
   const filterRefs = useRef({});
@@ -63,13 +65,16 @@ export default function StepResult() {
       // Do not pass unrendered DOM canvas. submitSession renders a pristine, high-res offscreen stripImage!
       submitSession().then((res) => {
         if (res) {
-          toast('Photo strip dan doa restu berhasil tersimpan', 'success');
+          toast(
+            isWedding ? 'Photo strip dan doa restu berhasil tersimpan' : 'Photo strip berhasil tersimpan ke galeri!',
+            'success'
+          );
         }
       }).catch((err) => {
         console.warn('Auto submit error:', err);
       });
     }
-  }, [capturedPhotos.length, submitSession, toast]);
+  }, [capturedPhotos.length, submitSession, toast, isWedding]);
 
   // Scroll swipe center detection for Tone Filters in StepResult
   const handleFilterScroll = useCallback(() => {
@@ -501,7 +506,7 @@ export default function StepResult() {
           className="w-full py-2.5 sm:py-3 rounded-full bg-[#24101D] hover:bg-[#321728] border border-amber-400/40 text-amber-200 text-xs sm:text-sm font-serif font-bold flex items-center justify-center gap-1.5 shadow-lg active:scale-95 transition cursor-pointer"
         >
           <BookOpen size={15} />
-          <span>Buku Tamu</span>
+          <span>{isWedding ? 'Buku Tamu' : 'Galeri Foto'}</span>
         </button>
 
       </div>
@@ -512,10 +517,10 @@ export default function StepResult() {
         onClose={() => setShowDownloadModal(false)}
         photoCanvas={getExportCanvas}
         voiceUrl={voiceUrl}
-        guestName={guestName || 'Tamu Undangan'}
+        guestName={guestName || (isWedding ? 'Tamu Undangan' : (activeEvent?.displayName || 'Pengunjung'))}
         coupleName={getEventDisplayName(activeEvent) || 'Sabrina & Raka'}
         eventName={getEventHeaderTitle(activeEvent) || 'The Wedding'}
-        isWedding={(activeEvent?.eventType || 'wedding') === 'wedding'}
+        isWedding={isWedding}
         initialMode={modalInitialMode}
         filenamePrefix={`${(guestName || 'Tamu').trim().replace(/[<>:"/\\|?*\x00-\x1F]/g, '').replace(/\s+/g, '_')}_${(activeEvent?.displayName || 'Event').trim().replace(/[<>:"/\\|?*\x00-\x1F]/g, '').replace(/\s+/g, '_')}`}
         isDemo={isDemoMode}

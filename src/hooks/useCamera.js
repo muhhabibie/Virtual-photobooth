@@ -11,12 +11,29 @@ export function useCamera() {
     if (streamRef.current) {
       streamRef.current.getTracks().forEach(t => t.stop());
     }
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode, width: { ideal: 1280 }, height: { ideal: 960 } },
-      audio: false,
-    });
-    streamRef.current = stream;
-    return stream;
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      throw new Error('Browser ini tidak mendukung akses kamera langsung. Buka link di Google Chrome atau Safari.');
+    }
+    const attempts = [
+      { video: { facingMode, width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false },
+      { video: { facingMode }, audio: false },
+      { video: true, audio: false },
+    ];
+    let lastErr = null;
+    for (const constraints of attempts) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        streamRef.current = stream;
+        return stream;
+      } catch (err) {
+        lastErr = err;
+        // Stop immediately on explicit permission denial so we don't re-prompt repeatedly
+        if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+          throw err;
+        }
+      }
+    }
+    throw lastErr || new Error('Kamera gagal dihubungkan');
   }, []);
 
   const stopOverlay = useCallback(() => {

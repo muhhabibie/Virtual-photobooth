@@ -10,30 +10,6 @@ const romanticTransition = {
   ease: [0.22, 1, 0.36, 1],
 };
 
-const HOW_STEPS = [
-  {
-    id: 1,
-    num: '01',
-    title: 'Pilih Strip & Bingkai',
-    desc: 'Pilih layout 1–4 pose foto dan warna bingkai favoritmu (Burgundy, Ivory, Slate, dll) dengan live preview instan.',
-    badge: 'LANGKAH 1',
-  },
-  {
-    id: 2,
-    num: '02',
-    title: 'Ambil Foto Bersama & Rekam Doa',
-    desc: 'Ambil foto bersama dan rekam doa ucapan untuk calon mempelai secara langsung melalui pesan suara.',
-    badge: 'LANGKAH 2',
-  },
-  {
-    id: 3,
-    num: '03',
-    title: 'Unduh & Bagikan Kenangan',
-    desc: 'Unduh photo strip berbingkai kualitas HD (2X Retina) dan bagikan kenangan manismu ke media sosial.',
-    badge: 'LANGKAH 3',
-  },
-];
-
 const DEMO_THEMES = [
   { name: 'Burgundy', hex: '#6B111F', text: '#F5D77F' },
   { name: 'Ivory', hex: '#FDFBF7', text: '#6B111F' },
@@ -46,7 +22,37 @@ export default function HowItWorks() {
   const { openBooth, activeEvent } = useBooth();
   const { toast } = useToast();
 
-  const isWedding = (activeEvent?.eventType || 'wedding') === 'wedding' || Boolean(activeEvent?.brideName && activeEvent?.groomName);
+  const isMitufaya = (activeEvent?.slug || '').toLowerCase().includes('mitufaya') ||
+    (activeEvent?.eventName || activeEvent?.displayName || '').toLowerCase().includes('mitufaya');
+  const isWedding = !isMitufaya && ((activeEvent?.eventType || 'wedding') === 'wedding' || Boolean(activeEvent?.brideName && activeEvent?.groomName));
+
+  const howSteps = [
+    {
+      id: 1,
+      num: '01',
+      title: isMitufaya ? 'Pilih Bingkai Eksklusif' : 'Pilih Strip & Bingkai',
+      desc: isMitufaya
+        ? 'Pilih salah satu dari 3 desain bingkai eksklusif Mitufaya 8th Anniversary dengan live preview instan.'
+        : 'Pilih layout 1–4 pose foto dan warna bingkai favoritmu (Burgundy, Ivory, Slate, dll) dengan live preview instan.',
+      badge: 'LANGKAH 1',
+    },
+    {
+      id: 2,
+      num: '02',
+      title: isWedding ? 'Ambil Foto Bersama & Rekam Doa' : 'Ambil Foto & Ekspresi Seru',
+      desc: isWedding
+        ? 'Ambil foto bersama dan rekam doa ucapan untuk calon mempelai secara langsung melalui pesan suara.'
+        : 'Ambil foto bersama dengan efek filter & stiker AR langsung dari kamera HP kamu.',
+      badge: 'LANGKAH 2',
+    },
+    {
+      id: 3,
+      num: '03',
+      title: 'Unduh & Bagikan Kenangan',
+      desc: 'Unduh photo strip berbingkai kualitas HD (2X Retina) dan bagikan kenangan manismu ke media sosial.',
+      badge: 'LANGKAH 3',
+    },
+  ];
 
   // Couple / Event Title dynamically adapted to active event or wedding couple
   const weddingCouple = (activeEvent?.brideName && activeEvent?.groomName)
@@ -201,7 +207,7 @@ export default function HowItWorks() {
 
         {/* ================= 🌟 2. INTERACTIVE STEP SWITCHER TABS 🌟 ================= */}
         <div className="flex rounded-xl sm:rounded-2xl bg-[#220F1A] border border-[#C4A46C]/30 p-1 mb-5 sm:mb-6 gap-1 shadow-xl">
-          {HOW_STEPS.map((s) => (
+          {howSteps.map((s) => (
             <button
               key={s.id}
               onClick={() => setActiveStep(s.id)}
@@ -335,7 +341,7 @@ export default function HowItWorks() {
                   LANGKAH 2
                 </span>
                 <h3 className="text-base sm:text-lg font-serif font-bold text-white mb-2 sm:mb-2.5 max-w-sm leading-snug">
-                  Ambil Foto Bersama & Rekam Doa Ucapan untuk Calon Mempelai
+                  {isWedding ? 'Ambil Foto Bersama & Rekam Doa Ucapan untuk Calon Mempelai' : 'Ambil Foto Bersama & Ekspresi Serumu'}
                 </h3>
 
                 {/* ================= 🌟 OPEN FANNED 3-STEP DECK (1. SESI POTRET • 2. HASIL POTRET • 3. REKAM SUARA) 🌟 ================= */}

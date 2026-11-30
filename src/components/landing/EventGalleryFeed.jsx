@@ -82,12 +82,14 @@ export default function EventGalleryFeed() {
     return userCard && !hiddenIds.includes(userCard.id) ? [userCard, ...list.filter(s => s.id !== userCard.id)] : list;
   }, [eventSubmissions, activeEvent, userCard]);
   
-  // Ensure enough items (at least 5) before repeating 4x so infinite wrapping is flawless
+  // Cap running marquee to latest 16 strips so DOM & thumbnail cache stay lightweight on mobile
+  // Ensure at least 5 items before repeating 4x so infinite wrapping is seamless
   const displayCards = useMemo(() => {
     if (!baseCards || baseCards.length === 0) return [];
-    let set = baseCards;
+    const marqueePool = baseCards.slice(0, 16);
+    let set = marqueePool;
     while (set.length < 5) {
-      set = [...set, ...baseCards];
+      set = [...set, ...marqueePool];
     }
     return [...set, ...set, ...set, ...set];
   }, [baseCards]);

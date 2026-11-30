@@ -44,6 +44,9 @@ export default function StepVoice() {
     }
   }, [recorderError, toast]);
 
+  const isWedding = (activeEvent?.eventType || 'wedding') === 'wedding' &&
+    !(activeEvent?.slug || '').toLowerCase().includes('mitufaya');
+
   const canvasRef = useRef(null);
 
   const renderStrip = useCallback(() => {
@@ -174,13 +177,13 @@ export default function StepVoice() {
         <div className="w-full bg-[#160B12]/90 backdrop-blur-xl border border-white/15 rounded-2xl sm:rounded-3xl p-3.5 sm:p-4 shadow-2xl text-center flex-shrink-0">
           
           <h2 className="text-sm sm:text-base font-serif text-amber-200 font-bold leading-tight">
-            {activeEvent?.eventType === 'concert' || activeEvent?.eventType === 'festival' || (activeEvent?.slug && activeEvent.slug.includes('pestapora'))
-              ? `Pesan Suara & Kesan Acara`
-              : `Doa Restu & Pesan Suara`}
+            {isWedding ? 'Doa Restu & Pesan Suara' : 'Pesan Suara & Kesan Acara'}
           </h2>
 
           <p className="text-[10px] sm:text-xs text-gray-300 mt-0.5">
-            Rekam ucapan doa tulusmu, maks. 15 detik
+            {isWedding
+              ? 'Rekam ucapan doa tulusmu, maks. 15 detik'
+              : 'Rekam pesan suara keseruanmu (opsional), maks. 15 detik'}
           </p>
 
           {/* Dotted Waveform Visualizer */}
@@ -242,7 +245,7 @@ export default function StepVoice() {
                   ? 'Selesai & Simpan Rekaman'
                   : audioUrl
                     ? 'Ketuk untuk Ambil Ulang'
-                    : 'Mulai Rekam Doa'
+                    : (isWedding ? 'Mulai Rekam Doa' : 'Mulai Rekam Suara')
               }
             >
               {isRecording ? (
@@ -292,10 +295,14 @@ export default function StepVoice() {
             {isRecording
               ? isPaused
                 ? '⏸️ Rekaman dijeda. Ketuk tombol "Lanjut" untuk meneruskan, atau tombol kotak untuk selesai.'
-                : '🎙️ Sedang merekam doa... (Ketuk tombol "Pause" untuk menjeda, atau tombol kotak untuk selesai)'
+                : (isWedding
+                    ? '🎙️ Sedang merekam doa... (Ketuk tombol "Pause" untuk menjeda, atau tombol kotak untuk selesai)'
+                    : '🎙️ Sedang merekam suara... (Ketuk tombol "Pause" untuk menjeda, atau tombol kotak untuk selesai)')
               : audioUrl
-                ? 'Doa suara tersimpan! (Ketuk mic hijau untuk ambil ulang)'
-                : 'Ketuk tombol mic untuk mulai rekam'}
+                ? (isWedding
+                    ? 'Doa suara tersimpan! (Ketuk mic hijau untuk ambil ulang)'
+                    : 'Pesan suara tersimpan! (Ketuk mic hijau untuk ambil ulang)')
+                : 'Ketuk tombol mic untuk mulai rekam, atau langsung lanjut simpan'}
           </p>
 
           {/* Audio Playback Player */}

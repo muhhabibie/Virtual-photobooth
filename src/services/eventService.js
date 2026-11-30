@@ -193,3 +193,51 @@ export function subscribeCloudEvents(onEventsUpdate, onReady) {
     return () => {};
   }
 }
+
+// Subscribe to a single event document in Cloud Firestore (optimized for guest event pages)
+export function subscribeSingleCloudEvent(slug, onEventUpdate, onReady) {
+  if (!db || !slug || isEventCloudQuotaExhausted) {
+    if (typeof onReady === 'function') onReady();
+    return () => {};
+  }
+
+  try {
+    const cleanSlug = slug.toLowerCase().trim();
+    const eventRef = doc(db, 'events', cleanSlug);
+    let initialFired = false;
+    const unsubscribe = onSnapshot(eventRef, (docSnap) => {
+      try {
+        if (docSnap.exists()) {
+          onEventUpdate(docSnap.data());
+        }
+      } catch (err) {
+        console.warn("Error processing single cloud event snapshot:", err);
+      } finally {
+        if (!initialFired && typeof onReady === 'function') {
+          initialFired = true;
+          onReady();
+        }
+      }
+    }, (err) => {
+      if (err?.code === 'resource-exhausted' || err?.message?.includes('Quota exceeded')) {
+        isEventCloudQuotaExhausted = true;
+        console.warn("[Sirklen Sync] Firestore quota limit reached. Using LocalStorage.");
+      } else if (err?.code === 'permission-denied' || err?.message?.includes('Missing or insufficient permissions')) {
+        console.info("[Sirklen Sync] Firestore single event waiting for rules. LocalStorage active.");
+      } else {
+        console.warn("[Sirklen Sync] Single event subscription fallback:", err?.message || err);
+      }
+      if (!initialFired && typeof onReady === 'function') {
+        initialFired = true;
+        onReady();
+      }
+    });
+
+    return () => {
+      try { unsubscribe(); } catch (_) {}
+    };
+  } catch (e) {
+    if (typeof onReady === 'function') onReady();
+    return () => {};
+  }
+}

@@ -87,15 +87,24 @@ export default function Marquee() {
 
   const eventGraphicFrames = useMemo(() => getEventGraphicFrames(activeEvent), [activeEvent]);
   const hasGraphicFrames = eventGraphicFrames.length > 0;
+  const isMitufaya = useMemo(() => {
+    const slug = (activeEvent?.slug || '').toLowerCase();
+    const name = (activeEvent?.eventName || activeEvent?.displayName || '').toLowerCase();
+    return slug.includes('mitufaya') || name.includes('mitufaya');
+  }, [activeEvent]);
 
-  // Seamless infinite sliding list featuring both Exclusive and Classic frames
+  // Seamless infinite sliding list (Mitufaya uses exclusive frames only; others feature both Exclusive and Classic)
   const duplicated = useMemo(() => {
+    if (isMitufaya && hasGraphicFrames) {
+      const doubled = [...eventGraphicFrames, ...eventGraphicFrames];
+      return [...doubled, ...doubled, ...doubled, ...doubled];
+    }
     if (hasGraphicFrames) {
       const allCards = [...eventGraphicFrames, ...FRAME_PREVIEWS];
-      return [...allCards, ...allCards, ...allCards];
+      return [...allCards, ...allCards, ...allCards, ...allCards];
     }
     return [...FRAME_PREVIEWS, ...FRAME_PREVIEWS, ...FRAME_PREVIEWS, ...FRAME_PREVIEWS];
-  }, [hasGraphicFrames, eventGraphicFrames]);
+  }, [hasGraphicFrames, eventGraphicFrames, isMitufaya]);
 
   const isWedding = (activeEvent?.eventType || 'wedding') === 'wedding';
   const bride = activeEvent?.brideName;
