@@ -19,6 +19,7 @@ import PhotostripThumbnail from '../gallery/PhotostripThumbnail';
 import SpotifyVoicePlayer from '../ui/SpotifyVoicePlayer';
 import { useToast } from '../ui/Toast';
 import CustomExpiryModal from './CustomExpiryModal';
+import { useHardwareBackModal } from '../../hooks/useHardwareBackModal';
 
 const PREVIEW_FRAME_THEMES = [
   { id: 'burgundy', name: 'Royal Burgundy', hex: '#6B111F', textHex: '#F5D77F', borderHex: '#8A1828' },
@@ -90,6 +91,8 @@ export default function AdminDashboardPage() {
   });
   const [customDaysDelta, setCustomDaysDelta] = useState(1);
   const [expiryModalEvent, setExpiryModalEvent] = useState(null);
+
+  useHardwareBackModal(Boolean(editModalEvent), () => setEditModalEvent(null), 'admin_edit_event');
 
   const openEditModal = (evt) => {
     setEditModalEvent(evt);
@@ -897,102 +900,87 @@ export default function AdminDashboardPage() {
                           </button>
                         </div>
 
-                        {/* Secondary Row: Tools & Utilities (Clean Segmented Toolbar, Fully Responsive Scroll) */}
-                        <div className="flex items-center gap-1 p-1 bg-[#FAF7F2] border border-[#E5DACB] rounded-2xl shadow-xs overflow-x-auto max-w-full no-scrollbar">
+                        {/* Secondary Row: Tools & Utilities (Fully Visible Grid/Wrap, Zero Horizontal Scroll) */}
+                        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-stretch sm:items-center gap-1.5 p-1.5 bg-[#FAF7F2] border border-[#E5DACB] rounded-2xl shadow-xs w-full">
                           <button
                             onClick={() => {
                               setSelectedSubmissionsEventId(evt.id);
                               setActiveTab('submissions');
                             }}
-                            className="px-2.5 py-1 rounded-xl text-stone-600 hover:text-[#6B111F] hover:bg-rose-50 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap flex-shrink-0"
+                            className="px-2.5 py-1.5 rounded-xl bg-white/80 hover:bg-rose-50 text-stone-700 hover:text-[#6B111F] border border-[#E5DACB]/60 text-xs font-medium flex items-center justify-center sm:justify-start gap-1.5 transition cursor-pointer whitespace-nowrap"
                             title="Kelola & hapus foto tamu acara ini"
                           >
-                            <Images size={13} className="text-[#8A1828]" />
+                            <Images size={13} className="text-[#8A1828] flex-shrink-0" />
                             <span>Foto Tamu ({getEventSubmissions(evt).length})</span>
                           </button>
 
-                          <div className="w-[1px] h-3.5 bg-stone-300 flex-shrink-0" />
-
                           <button
                             onClick={() => openHeroPhotosManager(evt)}
-                            className="px-2.5 py-1 rounded-xl text-stone-600 hover:text-stone-900 hover:bg-white text-xs font-medium flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap flex-shrink-0"
+                            className="px-2.5 py-1.5 rounded-xl bg-white/80 hover:bg-white text-stone-700 hover:text-stone-900 border border-[#E5DACB]/60 text-xs font-medium flex items-center justify-center sm:justify-start gap-1.5 transition cursor-pointer whitespace-nowrap"
                             title="Kelola foto banner prewedding / event"
                           >
-                            <ImageIcon size={13} />
-                            <span>Foto</span>
+                            <ImageIcon size={13} className="flex-shrink-0" />
+                            <span>Banner</span>
                           </button>
-
-                          <div className="w-[1px] h-3.5 bg-stone-300 flex-shrink-0" />
 
                           <button
                             onClick={() => {
                               setSelectedQrEvent(evt);
                               setActiveTab('qr');
                             }}
-                            className="px-2.5 py-1 rounded-xl text-stone-600 hover:text-stone-900 hover:bg-white text-xs font-medium flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap flex-shrink-0"
+                            className="px-2.5 py-1.5 rounded-xl bg-white/80 hover:bg-white text-stone-700 hover:text-stone-900 border border-[#E5DACB]/60 text-xs font-medium flex items-center justify-center sm:justify-start gap-1.5 transition cursor-pointer whitespace-nowrap"
                             title="Tampilkan QR Code"
                           >
-                            <QrCode size={13} />
-                            <span>QR</span>
+                            <QrCode size={13} className="flex-shrink-0" />
+                            <span>QR Code</span>
                           </button>
-
-                          <div className="w-[1px] h-3.5 bg-stone-300 flex-shrink-0" />
 
                           <button
                             onClick={() => setSelectedTentCardEvent(evt)}
-                            className="px-2.5 py-1 rounded-xl text-stone-600 hover:text-stone-900 hover:bg-white text-xs font-medium flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap flex-shrink-0"
+                            className="px-2.5 py-1.5 rounded-xl bg-white/80 hover:bg-white text-stone-700 hover:text-stone-900 border border-[#E5DACB]/60 text-xs font-medium flex items-center justify-center sm:justify-start gap-1.5 transition cursor-pointer whitespace-nowrap"
                             title="Desain & Cetak Kartu Meja"
                           >
-                            <Printer size={13} />
-                            <span className="whitespace-nowrap">Cetak Meja</span>
+                            <Printer size={13} className="flex-shrink-0" />
+                            <span>Cetak Meja</span>
                           </button>
-
-                          <div className="w-[1px] h-3.5 bg-stone-300 flex-shrink-0" />
 
                           <button
                             onClick={() => openEditModal(evt)}
-                            className="px-2.5 py-1 rounded-xl text-stone-600 hover:text-stone-900 hover:bg-white text-xs font-medium flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap flex-shrink-0"
+                            className="px-2.5 py-1.5 rounded-xl bg-white/80 hover:bg-white text-stone-700 hover:text-stone-900 border border-[#E5DACB]/60 text-xs font-medium flex items-center justify-center sm:justify-start gap-1.5 transition cursor-pointer whitespace-nowrap"
                             title="Edit Link, Nama, dan Detail Acara"
                           >
-                            <Edit3 size={13} className="text-amber-700" />
+                            <Edit3 size={13} className="text-amber-700 flex-shrink-0" />
                             <span>Edit</span>
                           </button>
 
-                          <div className="w-[1px] h-3.5 bg-stone-300 flex-shrink-0" />
-
                           <button
                             onClick={() => setExpiryModalEvent(evt)}
-                            className="px-2.5 py-1 rounded-xl text-stone-600 hover:text-amber-800 hover:bg-amber-50 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap flex-shrink-0"
+                            className="px-2.5 py-1.5 rounded-xl bg-white/80 hover:bg-amber-50 text-stone-700 hover:text-amber-800 border border-[#E5DACB]/60 text-xs font-medium flex items-center justify-center sm:justify-start gap-1.5 transition cursor-pointer whitespace-nowrap"
                             title="Atur / Custom masa aktif event"
                           >
-                            <Clock size={13} className="text-amber-700" />
+                            <Clock size={13} className="text-amber-700 flex-shrink-0" />
                             <span>Masa Aktif</span>
                           </button>
-
-                          <div className="w-[1px] h-3.5 bg-stone-300 flex-shrink-0" />
 
                           <button
                             onClick={() => handleDownloadEventZip(evt)}
                             disabled={zippingEventId === evt.id}
-                            className="px-2.5 py-1 rounded-xl text-stone-600 hover:text-stone-900 hover:bg-white text-xs font-medium flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap flex-shrink-0"
+                            className="px-2.5 py-1.5 rounded-xl bg-white/80 hover:bg-white text-stone-700 hover:text-stone-900 border border-[#E5DACB]/60 text-xs font-medium flex items-center justify-center sm:justify-start gap-1.5 transition cursor-pointer whitespace-nowrap"
                             title="Unduh seluruh foto tamu (.ZIP)"
                           >
-                            <Archive size={13} className={zippingEventId === evt.id ? 'animate-bounce text-amber-600' : ''} />
+                            <Archive size={13} className={`flex-shrink-0 ${zippingEventId === evt.id ? 'animate-bounce text-amber-600' : ''}`} />
                             <span>ZIP</span>
                           </button>
-
-                          <div className="w-[1px] h-3.5 bg-stone-300 flex-shrink-0" />
 
                           {/* View Guest Web */}
                           <button
                             onClick={() => navigateToEvent(evt.slug)}
-                            className="p-1 rounded-xl text-stone-600 hover:text-stone-900 hover:bg-white transition cursor-pointer flex-shrink-0"
+                            className="px-2.5 py-1.5 rounded-xl bg-white/80 hover:bg-white text-stone-700 hover:text-stone-900 border border-[#E5DACB]/60 text-xs font-medium flex items-center justify-center sm:justify-start gap-1.5 transition cursor-pointer whitespace-nowrap"
                             title="Buka Tampilan Web Tamu"
                           >
-                            <ExternalLink size={13} />
+                            <ExternalLink size={13} className="flex-shrink-0" />
+                            <span className="sm:hidden">Buka Web</span>
                           </button>
-
-                          <div className="w-[1px] h-3.5 bg-stone-300 flex-shrink-0" />
 
                           {/* Delete Event */}
                           <button
@@ -1002,10 +990,11 @@ export default function AdminDashboardPage() {
                                 toast('Event berhasil dihapus', 'info');
                               }
                             }}
-                            className="p-1 rounded-xl text-stone-500 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer flex-shrink-0"
+                            className="col-span-2 sm:col-span-1 px-2.5 py-1.5 rounded-xl bg-rose-50/70 hover:bg-rose-100 text-rose-600 border border-rose-200/70 text-xs font-medium flex items-center justify-center sm:justify-start gap-1.5 transition cursor-pointer whitespace-nowrap"
                             title="Hapus Event"
                           >
-                            <Trash2 size={13} />
+                            <Trash2 size={13} className="flex-shrink-0" />
+                            <span className="sm:hidden">Hapus Event</span>
                           </button>
                         </div>
 

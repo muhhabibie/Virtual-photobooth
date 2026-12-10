@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { X, Clock, Calendar, Plus, Minus, Sparkles, Check, AlertCircle } from 'lucide-react';
 import { PACKAGES } from '../../data/mockEvents';
+import { useHardwareBackModal } from '../../hooks/useHardwareBackModal';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -53,6 +54,8 @@ export default function CustomExpiryModal({
   const [customDays, setCustomDays] = useState(1);
   const [dateInput, setDateInput] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+
+  useHardwareBackModal(Boolean(event), onClose, 'custom_expiry');
 
   useEffect(() => {
     if (!event) return;
@@ -112,7 +115,7 @@ export default function CustomExpiryModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md bg-white rounded-3xl border border-[#E5DACB] shadow-2xl overflow-hidden text-stone-800"
+        className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white rounded-3xl border border-[#E5DACB] shadow-2xl text-stone-800"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -238,7 +241,7 @@ export default function CustomExpiryModal({
                 </div>
 
                 {/* Action Buttons with Live Date Preview */}
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <button
                     type="button"
                     disabled={isSaving}
