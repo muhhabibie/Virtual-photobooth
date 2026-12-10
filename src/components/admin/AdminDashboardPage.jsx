@@ -18,6 +18,7 @@ import TentCardModal from '../ui/TentCardModal';
 import PhotostripThumbnail from '../gallery/PhotostripThumbnail';
 import SpotifyVoicePlayer from '../ui/SpotifyVoicePlayer';
 import { useToast } from '../ui/Toast';
+import CustomExpiryModal from './CustomExpiryModal';
 
 const PREVIEW_FRAME_THEMES = [
   { id: 'burgundy', name: 'Royal Burgundy', hex: '#6B111F', textHex: '#F5D77F', borderHex: '#8A1828' },
@@ -88,6 +89,7 @@ export default function AdminDashboardPage() {
     expiresAt: null,
   });
   const [customDaysDelta, setCustomDaysDelta] = useState(1);
+  const [expiryModalEvent, setExpiryModalEvent] = useState(null);
 
   const openEditModal = (evt) => {
     setEditModalEvent(evt);
@@ -143,6 +145,9 @@ export default function AdminDashboardPage() {
         setEditModalEvent(updated);
         setEditFormData(prev => ({ ...prev, expiresAt: updated.expiresAt }));
       }
+      if (expiryModalEvent && expiryModalEvent.id === evt.id) {
+        setExpiryModalEvent(updated);
+      }
       if (isExpired) {
         toast(`Event "${evt.displayName}" berhasil diaktifkan kembali selama ${daysToAdd} hari!`, 'success');
       } else {
@@ -158,6 +163,9 @@ export default function AdminDashboardPage() {
       if (editModalEvent && editModalEvent.id === evt.id) {
         setEditModalEvent(updated);
         setEditFormData(prev => ({ ...prev, expiresAt: updated.expiresAt }));
+      }
+      if (expiryModalEvent && expiryModalEvent.id === evt.id) {
+        setExpiryModalEvent(updated);
       }
       if (delta > 0) {
         toast(`Masa aktif event "${evt.displayName}" ditambah +${delta} hari`, 'success');
@@ -180,11 +188,29 @@ export default function AdminDashboardPage() {
             setEditModalEvent(updated);
             setEditFormData(prev => ({ ...prev, expiresAt: updated.expiresAt }));
           }
+          if (expiryModalEvent && expiryModalEvent.id === evt.id) {
+            setExpiryModalEvent(updated);
+          }
           toast(`Batas masa aktif "${evt.displayName}" diatur ke ${dateString}`, 'success');
         }
       }
     } catch (e) {
       toast('Format tanggal tidak valid', 'error');
+    }
+  };
+
+  const handleSetExpiredNow = async (evt) => {
+    if (!evt) return;
+    const updated = await setEventExpiryTimestamp(evt.id, Date.now() - 1000);
+    if (updated) {
+      if (editModalEvent && editModalEvent.id === evt.id) {
+        setEditModalEvent(updated);
+        setEditFormData(prev => ({ ...prev, expiresAt: updated.expiresAt }));
+      }
+      if (expiryModalEvent && expiryModalEvent.id === evt.id) {
+        setExpiryModalEvent(updated);
+      }
+      toast(`Event "${evt.displayName}" dinonaktifkan (kedaluwarsa)`, 'info');
     }
   };
 
@@ -785,30 +811,19 @@ export default function AdminDashboardPage() {
                             <span>{isExpired ? 'Kedaluwarsa' : `Aktif (${daysLeft} Hari Lagi)`}</span>
                           </span>
 
-                          {/* Quick Extend Active Period Button */}
+                          {/* Open Custom Masa Aktif Modal */}
                           <button
-                            onClick={() => handleExtendEvent(evt)}
+                            onClick={() => setExpiryModalEvent(evt)}
                             className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-sans font-bold transition active:scale-95 cursor-pointer shadow-2xs ${
                               isExpired
                                 ? 'bg-amber-500 hover:bg-amber-600 text-white border border-amber-600 animate-pulse'
                                 : 'bg-[#FAF7F2] hover:bg-[#6B111F] hover:text-[#F5D77F] text-stone-700 border border-[#E5DACB]'
                             }`}
-                            title={`Perpanjang masa aktif event +${pkgInfo.activeDays} hari (${pkgInfo.name})`}
+                            title="Atur / Custom masa aktif event"
                           >
                             <Clock size={10} className={isExpired ? 'text-white' : 'text-[#6B111F]'} />
-                            <span>{isExpired ? `Aktifkan Lagi (+${pkgInfo.activeDays}h)` : `+${pkgInfo.activeDays} Hari`}</span>
+                            <span>{isExpired ? 'Aktifkan / Atur' : 'Atur Masa Aktif'}</span>
                           </button>
-
-                          {/* Quick Decrease 1 Day Button */}
-                          {!isExpired && (
-                            <button
-                              onClick={() => handleAdjustEventDays(evt, -1)}
-                              className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-[#FAF7F2] hover:bg-rose-50 text-stone-500 hover:text-rose-700 border border-[#E5DACB] text-[10px] font-bold transition active:scale-95 cursor-pointer shadow-2xs"
-                              title="Kurangi masa aktif -1 hari"
-                            >
-                              <Minus size={10} />
-                            </button>
-                          )}
                         </div>
 
                         {/* Event Title */}
@@ -946,12 +961,12 @@ export default function AdminDashboardPage() {
                           <div className="w-[1px] h-3.5 bg-stone-300 flex-shrink-0" />
 
                           <button
-                            onClick={() => handleExtendEvent(evt)}
+                            onClick={() => setExpiryModalEvent(evt)}
                             className="px-2.5 py-1 rounded-xl text-stone-600 hover:text-amber-800 hover:bg-amber-50 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap flex-shrink-0"
-                            title={`Perpanjang masa aktif event +${pkgInfo.activeDays} hari (${pkgInfo.name})`}
+                            title="Atur / Custom masa aktif event"
                           >
                             <Clock size={13} className="text-amber-700" />
-                            <span>+{pkgInfo.activeDays}h</span>
+                            <span>Masa Aktif</span>
                           </button>
 
                           <div className="w-[1px] h-3.5 bg-stone-300 flex-shrink-0" />
@@ -1998,7 +2013,10 @@ export default function AdminDashboardPage() {
                         <span className="text-[10px] text-stone-500 font-medium">Ubah Tanggal:</span>
                         <input
                           type="date"
-                          value={editModalEvent.expiresAt ? new Date(editModalEvent.expiresAt).toISOString().split('T')[0] : ''}
+                          value={editModalEvent.expiresAt ? (() => {
+                            const d = new Date(editModalEvent.expiresAt);
+                            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                          })() : ''}
                           onChange={(e) => handleSetEventExpiryDate(editModalEvent, e.target.value)}
                           className="py-1 px-2 text-[11px] font-mono rounded-lg bg-white border border-[#E5DACB] text-stone-800 focus:outline-none focus:border-[#6B111F]"
                           title="Pilih langsung tanggal batas kedaluwarsa"
@@ -2198,6 +2216,18 @@ export default function AdminDashboardPage() {
           </div>
         )}
       </AnimatePresence>
+
+      {/* Custom Masa Aktif Event Modal */}
+      {expiryModalEvent && (
+        <CustomExpiryModal
+          event={expiryModalEvent}
+          onClose={() => setExpiryModalEvent(null)}
+          onAdjustDays={handleAdjustEventDays}
+          onExtendPackage={handleExtendEvent}
+          onSetDate={handleSetEventExpiryDate}
+          onSetExpiredNow={handleSetExpiredNow}
+        />
+      )}
 
     </motion.div>
   );
