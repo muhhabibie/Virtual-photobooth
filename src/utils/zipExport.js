@@ -151,10 +151,7 @@ export async function exportEventSubmissionsZip({ event, submissions = [], onPro
   onProgress({ current: 0, total: itemsToProcess.length, message: 'Menyiapkan file foto strip...' });
 
   const nameOccurrences = new Map();
-  const guestWishes = [];
   let stripCount = 0;
-  let withDoaCount = 0;
-  let withoutDoaCount = 0;
 
   for (let idx = 0; idx < itemsToProcess.length; idx++) {
     const item = itemsToProcess[idx];
@@ -191,8 +188,6 @@ export async function exportEventSubmissionsZip({ event, submissions = [], onPro
 
     if (stripBinary) {
       stripCount++;
-      if (hasDoa) withDoaCount++;
-      else withoutDoaCount++;
       const stripFilename = `${baseFilename}.jpg`;
       targetFolder.file(stripFilename, stripBinary);
     }
@@ -213,49 +208,9 @@ export async function exportEventSubmissionsZip({ event, submissions = [], onPro
         console.warn("Gagal mengekspor audio:", err);
       }
     }
-
-    // 3. Collect wishes for digital guestbook log
-    if (hasWrittenDoa) {
-      guestWishes.push({
-        name: cleanGuest,
-        date: item.takenDate || item.shortDate || new Date().toLocaleDateString('id-ID'),
-        message: item.message.trim(),
-        hasVoice: hasVoiceDoa
-      });
-    }
   }
 
-  // 4. Create Digital Guestbook Text Summary inside ZIP
-  const recapLines = [
-    '========================================================================',
-    '       REKAP BUKU TAMU DIGITAL & VIRTUAL PHOTOBOOTH SIRKLEN PHOTO       ',
-    '========================================================================',
-    `Pernikahan   : ${event?.displayName || coupleName}`,
-    `Tanggal Acara: ${event?.formattedDate || event?.eventDate || '-' }`,
-    `Venue        : ${event?.venue || '-'}`,
-    `Total Sesi   : ${itemsToProcess.length} Tamu`,
-    `Total Strip  : ${stripCount} Strip Foto Siap Cetak (${withDoaCount} Dengan Doa, ${withoutDoaCount} Tanpa Doa)`,
-    `Website Acara: https://sirklenice.com/${event?.slug || ''}`,
-    '========================================================================\n',
-  ];
-
-  if (guestWishes.length > 0) {
-    recapLines.push('DAFTAR UCAPAN & DOA RESTU TAMU:\n');
-    guestWishes.forEach((w, i) => {
-      recapLines.push(`[${i + 1}] ${w.name} (${w.date})`);
-      recapLines.push(`    "${w.message}"`);
-      if (w.hasVoice) {
-        recapLines.push(`    🎙️ Rekaman suara tersimpan: ${w.name}_${coupleName}_voice.webm`);
-      }
-      recapLines.push('------------------------------------------------------------------------');
-    });
-  } else {
-    recapLines.push('Belum ada ucapan tertulis yang tersimpan.');
-  }
-
-  eventFolder.file(`Daftar_Doa_Restu_${coupleName}.txt`, recapLines.join('\n'));
-
-  // 5. Generate Final ZIP Blob
+  // 3. Generate Final ZIP Blob
   onProgress({ current: itemsToProcess.length, total: itemsToProcess.length, message: 'Menyusun file ZIP...' });
 
   const zipBlob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
