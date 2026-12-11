@@ -138,6 +138,8 @@ export async function exportEventSubmissionsZip({ event, submissions = [], onPro
 
   const coupleName = sanitizeFilename(event?.displayName) || 'Pengantin';
   const eventFolder = zip.folder(`Foto_Strip_${coupleName}`);
+  const withDoaFolder = eventFolder.folder('Dengan_Doa');
+  const withoutDoaFolder = eventFolder.folder('Tanpa_Doa');
 
   // Collect all valid photo entries
   const itemsToProcess = submissions.length > 0 ? submissions : [];
@@ -151,11 +153,18 @@ export async function exportEventSubmissionsZip({ event, submissions = [], onPro
   const nameOccurrences = new Map();
   const guestWishes = [];
   let stripCount = 0;
+  let withDoaCount = 0;
+  let withoutDoaCount = 0;
 
   for (let idx = 0; idx < itemsToProcess.length; idx++) {
     const item = itemsToProcess[idx];
     const rawGuest = item.guestName || `Tamu_${idx + 1}`;
     const cleanGuest = sanitizeFilename(rawGuest) || `Tamu_${idx + 1}`;
+
+    const hasWrittenDoa = Boolean(item.message && item.message.trim());
+    const hasVoiceDoa = Boolean(item.hasVoice || item.voiceUrl || item.voiceBlob);
+    const hasDoa = hasWrittenDoa || hasVoiceDoa;
+    const targetFolder = hasDoa ? withDoaFolder : withoutDoaFolder;
 
     // Manage duplicate guest names (e.g. Haris, Haris (2))
     const currentCount = nameOccurrences.get(cleanGuest) || 0;
@@ -182,18 +191,23 @@ export async function exportEventSubmissionsZip({ event, submissions = [], onPro
 
     if (stripBinary) {
       stripCount++;
+      if (hasDoa) withDoaCount++;
+      else withoutDoaCount++;
       const stripFilename = `${baseFilename}.jpg`;
-      eventFolder.file(stripFilename, stripBinary);
+      targetFolder.file(stripFilename, stripBinary);
     }
 
     // 2. Process Voice Note (if any)
     if (item.voiceUrl || item.voiceBlob) {
       try {
-        const voiceBinary = await getAssetBinary(item.voiceUrl);
+        let voiceBinary = item.voiceUrl ? await getAssetBinary(item.voiceUrl) : null;
+        if (!voiceBinary && item.voiceBlob && typeof item.voiceBlob.arrayBuffer === 'function') {
+          voiceBinary = new Uint8Array(await item.voiceBlob.arrayBuffer());
+        }
         if (voiceBinary) {
           const ext = item.voiceUrl && (item.voiceUrl.includes('mp4') || item.voiceUrl.includes('m4a')) ? 'mp4' : (item.voiceUrl && item.voiceUrl.includes('aac') ? 'aac' : 'webm');
           const voiceFilename = `${baseFilename}_voice.${ext}`;
-          eventFolder.file(voiceFilename, voiceBinary);
+          targetFolder.file(voiceFilename, voiceBinary);
         }
       } catch (err) {
         console.warn("Gagal mengekspor audio:", err);
@@ -201,12 +215,12 @@ export async function exportEventSubmissionsZip({ event, submissions = [], onPro
     }
 
     // 3. Collect wishes for digital guestbook log
-    if (item.message && item.message.trim()) {
+    if (hasWrittenDoa) {
       guestWishes.push({
         name: cleanGuest,
         date: item.takenDate || item.shortDate || new Date().toLocaleDateString('id-ID'),
         message: item.message.trim(),
-        hasVoice: !!(item.voiceUrl || item.voiceBlob)
+        hasVoice: hasVoiceDoa
       });
     }
   }
@@ -220,7 +234,7 @@ export async function exportEventSubmissionsZip({ event, submissions = [], onPro
     `Tanggal Acara: ${event?.formattedDate || event?.eventDate || '-' }`,
     `Venue        : ${event?.venue || '-'}`,
     `Total Sesi   : ${itemsToProcess.length} Tamu`,
-    `Total Strip  : ${stripCount} Strip Foto Siap Cetak`,
+    `Total Strip  : ${stripCount} Strip Foto Siap Cetak (${withDoaCount} Dengan Doa, ${withoutDoaCount} Tanpa Doa)`,
     `Website Acara: https://sirklenice.com/${event?.slug || ''}`,
     '========================================================================\n',
   ];
