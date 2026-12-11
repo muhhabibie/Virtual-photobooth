@@ -1,5 +1,8 @@
 import JSZip from 'jszip';
-import { renderMasterPhotoStrip } from './stripRenderer';
+import { renderMasterPhotoStrip, renderBotanicalWeddingStrip } from './stripRenderer';
+import { generatePhotostripVideo } from './videoGenerator';
+import { getEventHeaderTitle, getEventDisplayName } from './eventHeader';
+import { MITUFAYA_FRAMES, getEventGraphicFrames, getCachedFrameImage } from '../data/eventFrames';
 
 /**
  * Sanitize strings for safe filesystem filenames across Windows, macOS, and Linux
@@ -72,7 +75,7 @@ async function getAssetBinary(url) {
 }
 
 /**
- * Render complete Photostrip canvas for a guest submission if not pre-rendered
+ * Render complete Photostrip canvas (with preloaded graphic frame overlays) and JPEG binary
  */
 async function renderSubmissionStrip(item, event) {
   try {
@@ -81,6 +84,10 @@ async function renderSubmissionStrip(item, event) {
       : (item.photo ? [item.photo] : []);
 
     if (photosList.length === 0) return null;
+
+    if (document.fonts?.ready) {
+      try { await document.fonts.ready; } catch {}
+    }
 
     // Preload image elements to ensure canvas renders with actual pixels
     const loadedImgs = await Promise.all(
@@ -104,28 +111,81 @@ async function renderSubmissionStrip(item, event) {
 
     if (validPhotoObjects.length === 0) return null;
 
-    const canvas = document.createElement('canvas');
-    renderMasterPhotoStrip(canvas, {
-      photos: validPhotoObjects,
-      targetCount: validPhotoObjects.length,
-      stripColor: item.colorHex || item.stripColor || '#FFFFFF',
-      guestName: item.guestName,
-      guestMessage: item.message || item.guestMessage,
-      activeEvent: event,
-      graphicFrameId: item.graphicFrameId || null,
-      scale: 2,
-    });
+    // Ensure graphic frame overlay PNG is completely loaded before offscreen canvas draw
+    const graphicId = item.graphicFrameId || null;
+    if (graphicId) {
+      const allFrames = [...MITUFAYA_FRAMES, ...getEventGraphicFrames(event)];
+      const gFrame = allFrames.find((f) => f.id === graphicId);
+      if (gFrame?.overlayUrl) {
+        const overlayImg = getCachedFrameImage(gFrame.overlayUrl);
+        if (overlayImg && !overlayImg.complete) {
+          await new Promise((resolve) => {
+            const timer = setTimeout(resolve, 4000);
+            const done = () => { clearTimeout(timer); resolve(); };
+            overlayImg.addEventListener('load', done, { once: true });
+            overlayImg.addEventListener('error', done, { once: true });
+          });
+        }
+      }
+    }
 
-    return new Promise((resolve) => {
+    const canvas = document.createElement('canvas');
+    if (item.stripStyle === 'botanical-wedding') {
+      renderBotanicalWeddingStrip(canvas, {
+        photos: validPhotoObjects,
+        targetCount: validPhotoObjects.length,
+        guestName: item.guestName,
+        guestMessage: item.message || item.guestMessage,
+        activeEvent: event,
+        scale: 2,
+      });
+    } else {
+      renderMasterPhotoStrip(canvas, {
+        photos: validPhotoObjects,
+        targetCount: validPhotoObjects.length,
+        stripColor: item.colorHex || item.stripColor || '#FFFFFF',
+        guestName: item.guestName,
+        guestMessage: item.message || item.guestMessage,
+        activeEvent: event,
+        graphicFrameId: graphicId,
+        scale: 2,
+      });
+    }
+
+    const binary = await new Promise((resolve) => {
       canvas.toBlob((blob) => {
         if (!blob) return resolve(null);
         blob.arrayBuffer().then(buf => resolve(new Uint8Array(buf))).catch(() => resolve(null));
       }, 'image/jpeg', 0.95);
     });
+
+    return binary ? { canvas, binary } : null;
   } catch (err) {
     console.warn('Failed to render strip for submission:', err);
     return null;
   }
+}
+
+async function binaryToCanvas(u8) {
+  if (!u8) return null;
+  return new Promise((resolve) => {
+    const blob = new Blob([u8], { type: 'image/jpeg' });
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth || img.width;
+      c.height = img.naturalHeight || img.height;
+      c.getContext('2d').drawImage(img, 0, 0);
+      URL.revokeObjectURL(url);
+      resolve(c);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(null);
+    };
+    img.src = url;
+  });
 }
 
 /**
@@ -179,11 +239,16 @@ export async function exportEventSubmissionsZip({ event, submissions = [], onPro
 
     // 1. Process Finished Photostrip
     let stripBinary = null;
+    let stripCanvas = null;
     if (item.stripUrl || item.stripPhoto) {
       stripBinary = await getAssetBinary(item.stripUrl || item.stripPhoto);
     }
     if (!stripBinary) {
-      stripBinary = await renderSubmissionStrip(item, event);
+      const rendered = await renderSubmissionStrip(item, event);
+      if (rendered) {
+        stripBinary = rendered.binary;
+        stripCanvas = rendered.canvas;
+      }
     }
 
     if (stripBinary) {
@@ -192,20 +257,55 @@ export async function exportEventSubmissionsZip({ event, submissions = [], onPro
       targetFolder.file(stripFilename, stripBinary);
     }
 
-    // 2. Process Voice Note (if any)
+    // 2. Process Voice Story Video (Photo + Audio Equalizer) for Dengan_Doa
     if (item.voiceUrl || item.voiceBlob) {
+      let exportedVideo = false;
       try {
-        let voiceBinary = item.voiceUrl ? await getAssetBinary(item.voiceUrl) : null;
-        if (!voiceBinary && item.voiceBlob && typeof item.voiceBlob.arrayBuffer === 'function') {
-          voiceBinary = new Uint8Array(await item.voiceBlob.arrayBuffer());
+        if (!stripCanvas && stripBinary) {
+          stripCanvas = await binaryToCanvas(stripBinary);
         }
-        if (voiceBinary) {
-          const ext = item.voiceUrl && (item.voiceUrl.includes('mp4') || item.voiceUrl.includes('m4a')) ? 'mp4' : (item.voiceUrl && item.voiceUrl.includes('aac') ? 'aac' : 'webm');
-          const voiceFilename = `${baseFilename}_voice.${ext}`;
-          targetFolder.file(voiceFilename, voiceBinary);
+        if (stripCanvas) {
+          onProgress({
+            current: idx + 1,
+            total: itemsToProcess.length,
+            message: `Membuat Video Story + Suara dari ${cleanGuest}...`
+          });
+          const isWeddingEvent = (event?.eventType || 'wedding') === 'wedding' &&
+            !(event?.slug || '').toLowerCase().includes('mitufaya');
+          const videoResult = await generatePhotostripVideo({
+            photoCanvas: stripCanvas,
+            voiceUrl: item.voiceUrl,
+            voiceBlob: item.voiceBlob || null,
+            guestName: item.guestName || 'Tamu',
+            coupleName: getEventDisplayName(event) || coupleName,
+            eventName: getEventHeaderTitle(event) || coupleName,
+            audioLabel: isWeddingEvent ? 'Pesan Suara & Doa Restu' : 'Pesan Suara & Ucapan',
+          });
+          if (videoResult?.blob) {
+            const videoBuf = new Uint8Array(await videoResult.blob.arrayBuffer());
+            const videoFilename = `${baseFilename}_voice_story.${videoResult.extension || 'mp4'}`;
+            targetFolder.file(videoFilename, videoBuf);
+            exportedVideo = true;
+          }
         }
-      } catch (err) {
-        console.warn("Gagal mengekspor audio:", err);
+      } catch (videoErr) {
+        console.warn("Gagal merender video story di ZIP, fallback ke file audio:", videoErr);
+      }
+
+      if (!exportedVideo) {
+        try {
+          let voiceBinary = item.voiceUrl ? await getAssetBinary(item.voiceUrl) : null;
+          if (!voiceBinary && item.voiceBlob && typeof item.voiceBlob.arrayBuffer === 'function') {
+            voiceBinary = new Uint8Array(await item.voiceBlob.arrayBuffer());
+          }
+          if (voiceBinary) {
+            const ext = item.voiceUrl && (item.voiceUrl.includes('mp4') || item.voiceUrl.includes('m4a')) ? 'mp4' : (item.voiceUrl && item.voiceUrl.includes('aac') ? 'aac' : 'webm');
+            const voiceFilename = `${baseFilename}_voice.${ext}`;
+            targetFolder.file(voiceFilename, voiceBinary);
+          }
+        } catch (err) {
+          console.warn("Gagal mengekspor audio:", err);
+        }
       }
     }
   }
